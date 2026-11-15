@@ -42,8 +42,18 @@ export function applyKey(expression: string, key: string, exponent: number): str
   return expression + key;
 }
 
-export function AmountDisplay({ expression, tone }: { expression: string; tone: "income" | "expense" | "neutral" }) {
-  const currency = useCurrency();
+export function AmountDisplay({
+  expression,
+  tone,
+  currencyOverride,
+}: {
+  expression: string;
+  tone: "income" | "expense" | "neutral";
+  /** Show the amount in another currency (foreign recurrences). */
+  currencyOverride?: { symbol: string; exponent: number };
+}) {
+  const settingsCurrency = useCurrency();
+  const currency = currencyOverride ? { ...settingsCurrency, ...currencyOverride } : settingsCurrency;
   const { colors } = useAppTheme();
   const value = evaluateAmountExpression(expression, currency.exponent);
   const hasOperator = /[+−]/.test(expression.replace(/^[+−]/, ""));

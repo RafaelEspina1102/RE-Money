@@ -3,6 +3,8 @@ export * from "./budgets";
 export * from "./categories";
 export * from "./credits";
 export * from "./debts";
+export * from "./exchangeRates";
+export * from "./recurrences";
 export * from "./savings";
 export * from "./settings";
 export * from "./transactions";

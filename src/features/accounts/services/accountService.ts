@@ -7,6 +7,7 @@ import {
   accountBalancesAsOf,
   countAccountEntries,
 } from "../../transactions/repositories/ledgerRepository";
+import { countRecurrencesUsingAccount } from "../../recurrences/repositories/recurrenceRepository";
 import {
   deleteAccountRow,
   findAccount,
@@ -81,7 +82,7 @@ export interface AccountForm {
 export function getAccountForm(id: number): AccountForm {
   const row = findAccount(db, id);
   if (!row) throw notFoundError("account");
-  const entries = countAccountEntries(db, id);
+  const entries = countAccountEntries(db, id) + countRecurrencesUsingAccount(db, id);
   return {
     id: row.id,
     name: row.name,
@@ -137,7 +138,8 @@ export async function deleteOrArchiveAccount(id: number): Promise<"deleted" | "a
   return runWrite((tx) => {
     const row = findAccount(tx, id);
     if (!row) throw notFoundError("account");
-    if (countAccountEntries(tx, id) === 0) {
+    // Used by a recurrence counts as history: archive so the template keeps its account.
+    if (countAccountEntries(tx, id) + countRecurrencesUsingAccount(tx, id) === 0) {
       deleteAccountRow(tx, id);
       return "deleted" as const;
     }

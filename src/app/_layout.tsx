@@ -4,6 +4,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { DatabaseProvider } from "@/providers/DatabaseProvider";
 import { PeriodProvider } from "@/providers/PeriodProvider";
+import { RecurrenceRunner } from "@/providers/RecurrenceRunner";
 import { SettingsProvider } from "@/providers/SettingsProvider";
 import { useAppTheme } from "@/shared/theme/theme";
 
@@ -29,6 +30,8 @@ const CARD_ROUTES = [
   "budget-limit",
   "budget-copy",
   "category-overview",
+  "reset",
+  "exchange-rate",
 ];
 
 function RootStack() {
@@ -55,6 +58,10 @@ function RootStack() {
           name="(modals)/transaction"
           options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }}
         />
+        <Stack.Screen
+          name="(modals)/recurrence"
+          options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }}
+        />
         {CARD_ROUTES.map((name) => (
           <Stack.Screen key={name} name={`(modals)/${name}`} options={CARD_OPTIONS} />
         ))}
@@ -70,6 +77,7 @@ export default function RootLayout() {
       <DatabaseProvider>
         <SettingsProvider>
           <PeriodProvider>
+            <RecurrenceRunner />
             <RootStack />
           </PeriodProvider>
         </SettingsProvider>

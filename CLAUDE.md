@@ -51,6 +51,12 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
   inside backup restore.
 - `src/db/snapshot.ts` + `src/features/settings/{repositories/backupRepository,services/backupService}.ts`
   — JSON / `.db` export, validation, atomic restore.
+- `src/features/recurrences/**` + `src/providers/RecurrenceRunner.tsx` — recurring transactions/transfers;
+  occurrences are created on app open/foreground. `src/shared/components/EntryForm.tsx` is the shared + screen.
+- `src/features/exchangeRates/**` — rate cache + `rateClient.ts` (the only network code: Frankfurter, then
+  ExchangeRate-API for today). `src/shared/lib/currency.ts` — exact BigInt conversion, rates × 10⁸.
+- `src/features/settings/{repositories/resetRepository,services/resetService}.ts` + `(modals)/reset.tsx`
+  — Start over: `records` (keep accounts at 0 + categories) or `everything` (fresh install).
 - `src/db/migrate.ts` — throws `MigrationError` (from/to version, failed tag, error ID) for the
   recovery screen in `DatabaseProvider`.
 - `src/shared/hooks/useDiscardGuard.ts` — "Discard changes?" for every form; call `leave()` after save.
@@ -70,6 +76,8 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
   to a default icon, so stored icon names are safe across icon-set changes.
 - `ON DELETE RESTRICT` is enforced row by row in SQLite, not at statement end. Bulk deletes of
   self-referencing rows (categories) must clear `parent_id` first.
+- drizzle-kit drops `ON DELETE ...` from `ALTER TABLE ... ADD ... REFERENCES` (seen in 0002). Always read
+  generated SQL; fix it only before the migration has shipped in any build.
 - Forms close with `leave()` from `useDiscardGuard`, not `router.back()`, or the guard will prompt.
 - Expo Router's vendored `usePreventRemove` passes `{ data, repeat }`. To leave after the user confirms,
   call `repeat()`. Re-dispatching `data.action` (the upstream React Navigation pattern) is blocked by the

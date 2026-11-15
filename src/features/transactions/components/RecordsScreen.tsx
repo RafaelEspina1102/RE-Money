@@ -1,4 +1,5 @@
 import { router } from "expo-router";
+import { Repeat } from "lucide-react-native";
 import { Pressable, SectionList, StyleSheet, Text, View } from "react-native";
 
 import { usePeriod } from "@/providers/PeriodProvider";
@@ -24,11 +25,15 @@ export function RecordRowView({ row }: { row: RecordRow }) {
     >
       <IconBadge name={row.icon} color={row.color} />
       <View style={styles.rowText}>
-        <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
-          {row.title}
-        </Text>
+        <View style={styles.titleRow}>
+          <Text numberOfLines={1} style={[styles.title, { color: colors.text, flexShrink: 1 }]}>
+            {row.title}
+          </Text>
+          {row.recurring ? <Repeat size={13} color={colors.textMuted} accessibilityLabel="Recurring" /> : null}
+        </View>
         <Text numberOfLines={1} style={[styles.subtitle, { color: colors.textMuted }]}>
           {row.subtitle}
+          {row.foreign ? ` · ${row.foreign.label} @ ${row.foreign.rateLabel}` : ""}
           {row.note ? ` · ${row.note}` : ""}
         </Text>
       </View>
@@ -102,6 +107,7 @@ const styles = StyleSheet.create({
   sectionNet: { fontSize: font.small, fontWeight: "700" },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, minHeight: 64, paddingVertical: spacing.sm },
   rowText: { flex: 1, gap: 2 },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   title: { fontSize: font.body, fontWeight: "600" },
   subtitle: { fontSize: font.small },
   amount: { alignItems: "flex-end" },

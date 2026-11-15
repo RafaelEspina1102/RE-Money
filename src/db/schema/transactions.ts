@@ -5,6 +5,7 @@ import { accounts } from "./accounts";
 import { categories } from "./categories";
 import { credits } from "./credits";
 import { debts } from "./debts";
+import { recurrences } from "./recurrences";
 import { savingsGoals } from "./savings";
 
 export const TRANSACTION_TYPES = [
@@ -40,6 +41,14 @@ export const transactions = sqliteTable(
       onDelete: "restrict",
     }),
     note: text("note"),
+    /** Set when created by a recurrence; cleared if the recurrence is deleted. */
+    recurrenceId: integer("recurrence_id").references(() => recurrences.id, { onDelete: "set null" }),
+    /** Display-only record of a foreign-currency occurrence; `amount_minor` stays in the home currency. */
+    originalCurrency: text("original_currency"),
+    originalAmountMinor: integer("original_amount_minor"),
+    exchangeRateScaled: integer("exchange_rate_scaled"),
+    /** Date of the rate used; differs from `local_date` when an approximate (older/newer) rate was used. */
+    rateDate: text("rate_date"),
     idempotencyKey: text("idempotency_key"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
@@ -74,6 +83,7 @@ export const transactions = sqliteTable(
     index("transactions_credit_idx").on(sql`credit_id`),
     index("transactions_savings_idx").on(sql`savings_goal_id`),
     index("transactions_occurred_idx").on(sql`occurred_at`),
+    index("transactions_recurrence_idx").on(sql`recurrence_id`),
   ],
 );
 

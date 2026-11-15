@@ -18,7 +18,7 @@ RE-Money is an offline-first Android budgeting application. It tracks accounts, 
 
 This document was written when the repository was greenfield. The Expo scaffold, the full Drizzle schema, generated migrations, and a first implementation of every tab and sidebar screen now exist under `src/`. Route paths written as `app/` in this document live in `src/app/`.
 
-**Behaviour reference.** Transactions, Categories, Overview (Analysis), Debts, and Savings follow the behaviour of the open-source MoneyWallet app (`../moneywallet`). The per-feature mapping, including every deliberate difference, is in [`docs/features/`](./features/): [transactions](./features/transactions.md), [categories](./features/categories.md), [overview](./features/overview.md), [debts](./features/debts.md), [savings](./features/savings.md). Where those files and this document disagree on behaviour, the feature file is newer; the ledger rules in §10 and §12 still bind both.
+**Behaviour reference.** Transactions, Categories, Overview (Analysis), Debts, and Savings follow the behaviour of the open-source MoneyWallet app (`../moneywallet`). The per-feature mapping, including every deliberate difference, is in [`docs/features/`](./features/): [transactions](./features/transactions.md), [categories](./features/categories.md), [overview](./features/overview.md), [debts](./features/debts.md), [savings](./features/savings.md), [recurrences](./features/recurrences.md). Where those files and this document disagree on behaviour, the feature file is newer; the ledger rules in §10 and §12 still bind both.
 
 The requirements document contains a meta-request for a prompt that would generate this architecture. That is not an application feature and is outside the scope of this document.
 
@@ -127,11 +127,11 @@ The following decisions remove ambiguities in the original requirements. They ar
 The following are not part of the requirements and must not be invented without a product decision:
 
 - Bank syncing, cloud sync, or user accounts.
-- Multi-currency accounts or exchange rates.
+- Multi-currency accounts. (Exchange rates for **recurrences only** are approved as an optional, internet-using extra and built, see [`features/recurrences.md`](./features/recurrences.md#planned-foreign-currency-recurrences-approved-2026-11-15-not-built-yet). Accounts stay single-currency.)
 - Interest, fees, penalties, or amortization schedules for debt or credit.
 - Credit-card purchase capture; a credit is an existing outstanding obligation.
 - Split transactions across multiple categories.
-- Recurring transactions.
+- ~~Recurring transactions.~~ Added 2026-11-15 at the owner's request, following MoneyWallet: see [`features/recurrences.md`](./features/recurrences.md).
 - Attachments or receipt photos.
 - Notifications or reminders.
 - App lock, biometrics, or database encryption (SQLCipher is discussed as a future option).
@@ -1814,7 +1814,7 @@ The Debt tab header shows total borrowed outstanding (payable) and total lent ou
 | Services | `updateSetting`, `exportBackup`, `restoreFromBackup`, `validateBackup`. |
 | Repositories | `settingsRepository`, export/import queries across all tables. |
 | Tables | `app_settings` and all financial tables for export/restore. |
-| Business rules | Currency defaults to PHP and is configurable; changes apply to display only and do not rewrite stored integer amounts; export is versioned; locale and first day of week are display preferences (first day of week drives the date picker); restore validates format, schema version and references before clearing data, then re-runs the §10.11 integrity checks inside the restore transaction; restore is atomic; a `.db` backup is read in memory and restored through the same path, so no restart is needed; no network. |
+| Business rules | Currency defaults to PHP and is configurable; changes apply to display only and do not rewrite stored integer amounts; export is versioned; locale and first day of week are display preferences (first day of week drives the date picker); restore validates format, schema version and references before clearing data, then re-runs the §10.11 integrity checks inside the restore transaction; restore is atomic; a `.db` backup is read in memory and restored through the same path, so no restart is needed; **Start over** offers two atomic resets behind a typed `RESET` confirmation and a backup prompt: *records only* (keeps accounts with opening balance 0 and categories; erases transactions, budgets, debts, credits, savings goals) and *everything* (fresh-install state including settings; IDs restart); no network. |
 | Dependencies | All features for export/import, but only at the repository/service layer. |
 
 ### 11.12 Transaction creation and linked features: summary

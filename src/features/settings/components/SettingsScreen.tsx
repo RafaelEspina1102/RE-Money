@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
 
@@ -12,7 +13,8 @@ import { useUpdateSettings } from "../hooks/useSettingsMutations";
 import { type FirstDayOfWeek, LOCALE_OPTIONS, type ThemePreference } from "../services/settingsService";
 import { BackupSection } from "./BackupSection";
 
-export function SettingsScreen() {
+/** `exchangeRatesSection` comes from the exchange-rates feature, composed by the route. */
+export function SettingsScreen({ exchangeRatesSection }: { exchangeRatesSection?: React.ReactNode }) {
   const settings = useSettings();
   const { colors } = useAppTheme();
   const formatMoney = useFormatMoney();
@@ -75,8 +77,26 @@ export function SettingsScreen() {
           onChange={(theme) => void save.mutate({ theme })}
         />
       </Card>
+      <SectionHeader title="Exchange rates" />
+      {exchangeRatesSection}
       <SectionHeader title="Backup and restore" />
       <BackupSection />
+      <SectionHeader title="Start over" />
+      <Card style={styles.card}>
+        <Muted>Restarting your budgeting? Export a backup first if you might want your old data later.</Muted>
+        <Button
+          label="Reset records only"
+          variant="secondary"
+          onPress={() => router.push({ pathname: "/reset", params: { mode: "records" } })}
+        />
+        <Muted>Keeps your accounts (set to 0), categories and recurrences. Erases records, budgets, debts, credits and savings.</Muted>
+        <Button
+          label="Reset everything"
+          variant="danger"
+          onPress={() => router.push({ pathname: "/reset", params: { mode: "everything" } })}
+        />
+        <Muted>Erases all data and settings, like a fresh install.</Muted>
+      </Card>
       <SectionHeader title="About" />
       <Card style={styles.card}>
         <Text style={{ color: colors.text, fontSize: font.body, fontWeight: "700" }}>RE-Money</Text>

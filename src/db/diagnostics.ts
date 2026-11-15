@@ -81,6 +81,10 @@ const CHECKS: { check: string; query: ReturnType<typeof sql> }[] = [
       WHERE c.kind <> 'expense' OR c.parent_id IS NOT NULL`,
   },
   {
+    check: "recurrence category kind must match its type",
+    query: sql`SELECT r.id FROM recurrences r JOIN categories c ON c.id = r.category_id WHERE c.kind <> r.type`,
+  },
+  {
     check: "subcategory must have a top-level parent of the same kind",
     query: sql`SELECT c.id FROM categories c JOIN categories p ON p.id = c.parent_id
       WHERE p.kind <> c.kind OR p.parent_id IS NOT NULL`,

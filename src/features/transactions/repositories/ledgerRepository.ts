@@ -20,6 +20,13 @@ export interface LedgerHeader {
   savingsGoalId?: number | null;
   note?: string | null;
   idempotencyKey?: string | null;
+  /** Set only by the recurrence generator. */
+  recurrenceId?: number | null;
+  /** Foreign-currency occurrence (display only; amounts above are in the home currency). */
+  originalCurrency?: string | null;
+  originalAmountMinor?: number | null;
+  exchangeRateScaled?: number | null;
+  rateDate?: string | null;
 }
 
 export interface LedgerEntry {
@@ -51,6 +58,11 @@ export function insertLedgerTransaction(
       savingsGoalId: header.savingsGoalId ?? null,
       note: header.note ?? null,
       idempotencyKey: header.idempotencyKey ?? null,
+      recurrenceId: header.recurrenceId ?? null,
+      originalCurrency: header.originalCurrency ?? null,
+      originalAmountMinor: header.originalAmountMinor ?? null,
+      exchangeRateScaled: header.exchangeRateScaled ?? null,
+      rateDate: header.rateDate ?? null,
       createdAt: now,
       updatedAt: now,
     })
@@ -78,7 +90,10 @@ function insertEntries(ex: DbExecutor, transactionId: number, entries: LedgerEnt
 export function replaceLedgerTransaction(
   ex: DbExecutor,
   id: number,
-  header: Omit<LedgerHeader, "type" | "idempotencyKey">,
+  header: Omit<
+    LedgerHeader,
+    "type" | "idempotencyKey" | "recurrenceId" | "originalCurrency" | "originalAmountMinor" | "exchangeRateScaled" | "rateDate"
+  >,
   entries: LedgerEntry[],
 ): void {
   const now = Date.now();

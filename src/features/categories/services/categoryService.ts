@@ -4,6 +4,7 @@ import { invalidStateError, notFoundError, validationError } from "@/shared/lib/
 import { requireName } from "@/shared/lib/validation";
 
 import { countCategoryUsage } from "../../transactions/repositories/ledgerRepository";
+import { countRecurrencesUsingCategory } from "../../recurrences/repositories/recurrenceRepository";
 import {
   type CategoryRow,
   countBudgets,
@@ -131,7 +132,7 @@ export interface CategoryForm {
 export function getCategoryForm(id: number): CategoryForm {
   const row = findCategory(db, id);
   if (!row) throw notFoundError("category");
-  const usage = countCategoryUsage(db, id) + countBudgets(db, id);
+  const usage = countCategoryUsage(db, id) + countBudgets(db, id) + countRecurrencesUsingCategory(db, id);
   return {
     ...toView(row),
     inUse: usage > 0,
@@ -207,7 +208,8 @@ export async function deleteOrArchiveCategory(id: number): Promise<"deleted" | "
   return runWrite((tx) => {
     const row = findCategory(tx, id);
     if (!row) throw notFoundError("category");
-    const used = countCategoryUsage(tx, id) + countBudgets(tx, id) + countChildren(tx, id) > 0;
+    const used =
+      countCategoryUsage(tx, id) + countBudgets(tx, id) + countChildren(tx, id) + countRecurrencesUsingCategory(tx, id) > 0;
     if (!used) {
       deleteCategoryRow(tx, id);
       return "deleted" as const;

@@ -20,7 +20,7 @@
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
       "package": "com.rafael.remoney",
-      "versionCode": 2
+      "versionCode": 3
     },
     "web": {
       "output": "server",

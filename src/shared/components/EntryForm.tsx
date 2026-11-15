@@ -1,0 +1,307 @@
+import { router } from "expo-router";
+import { Check, X } from "lucide-react-native";
+import { type ReactNode, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useSettings } from "@/providers/SettingsProvider";
+import { Button, ErrorText, Muted, SegmentedControl } from "./controls";
+import { DateTimeField } from "./DateTimeField";
+import { useFormatMoney } from "./MoneyText";
+import { NegativeBalanceWarning } from "./NegativeBalanceWarning";
+import { SelectField, type SelectOption } from "./Pickers";
+import { isDirty, useDiscardGuard } from "@/shared/hooks/useDiscardGuard";
+import { evaluateAmountExpression, minorToInput } from "@/shared/lib/money";
+import { font, radius, spacing, useAppTheme } from "@/shared/theme/theme";
+
+import { AmountDisplay, AmountKeypad, applyKey } from "./AmountKeypad";
+import type { AccountChoice } from "./MovementForm";
+
+export type EntryType = "income" | "expense" | "transfer";
+
+export interface CategoryChoice {
+  id: number;
+  name: string;
+  icon: string;
+  color: string;
+  depth: 0 | 1;
+}
+
+export interface EntryValues {
+  type: EntryType;
+  amountMinor: number | null;
+  /** Income/expense account, or transfer source. */
+  accountId: number | null;
+  toAccountId: number | null;
+  categoryId: number | null;
+  occurredAt: number;
+  note: string;
+}
+
+const TYPE_OPTIONS: { value: EntryType; label: string }[] = [
+  { value: "income", label: "Income" },
+  { value: "expense", label: "Expense" },
+  { value: "transfer", label: "Transfer" },
+];
+
+export interface EntryFormProps {
+  initial: (EntryValues & { amountMinor: number }) | null;
+  accounts: AccountChoice[];
+  incomeCategories: CategoryChoice[];
+  expenseCategories: CategoryChoice[];
+  /** Types offered in the selector; one type hides the selector. */
+  allowedTypes?: EntryType[];
+  /** Editing: the type can't change. */
+  typeLocked?: boolean;
+  title?: string;
+  dateLabel?: string;
+  /** Currency of the amount when it isn't the home currency (foreign recurrences). */
+  amountCurrency?: { symbol: string; exponent: number } | null;
+  /** Rendered just above the amount, e.g. a currency picker and a converted preview. */
+  renderAmountAccessory?: (amountMinor: number | null) => ReactNode;
+  /** Extra fields shown under the date (e.g. a recurrence's "Repeats"). */
+  extra?: ReactNode;
+  extraValid?: boolean;
+  extraDirty?: boolean;
+  pending: boolean;
+  error: string | null;
+  /** Resolve `true` when saved; the screen then closes. */
+  onSubmit: (values: EntryValues) => Promise<boolean>;
+}
+
+/**
+ * The money entry screen (product spec §1): Cancel/Save, type tabs, account +
+ * category (or From/To), note, calculator, date and time. Used by the + screen
+ * and by recurrences, which add their schedule through `extra`.
+ */
+export function EntryForm({
+  initial,
+  accounts,
+  incomeCategories,
+  expenseCategories,
+  allowedTypes = ["income", "expense", "transfer"],
+  typeLocked = false,
+  title,
+  dateLabel,
+  amountCurrency = null,
+  renderAmountAccessory,
+  extra,
+  extraValid = true,
+  extraDirty = false,
+  pending,
+  error,
+  onSubmit,
+}: EntryFormProps) {
+  const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const { currency: homeCurrency, lastAccountId } = useSettings();
+  // The keypad's decimals and symbol follow the amount's currency (JPY/KRW have none).
+  const currency = amountCurrency ? { ...homeCurrency, ...amountCurrency } : homeCurrency;
+  const formatMoney = useFormatMoney();
+  // New entries start on the last account used (if still active); the category is never remembered.
+  const startAccount = accounts.some((account) => account.id === lastAccountId) ? lastAccountId : (accounts[0]?.id ?? null);
+
+  const [type, setType] = useState<EntryType>(
+    initial?.type ?? (allowedTypes.includes("expense") ? "expense" : allowedTypes[0]),
+  );
+  const [accountId, setAccountId] = useState<number | null>(initial ? initial.accountId : startAccount);
+  const [toAccountId, setToAccountId] = useState<number | null>(
+    initial?.toAccountId ?? (type === "transfer" ? (accounts.find((account) => account.id !== accountId)?.id ?? null) : null),
+  );
+  const [categoryId, setCategoryId] = useState<number | null>(initial?.categoryId ?? null);
+  const [note, setNote] = useState(initial?.note ?? "");
+  const [expression, setExpression] = useState(initial ? minorToInput(initial.amountMinor, currency.exponent) : "");
+  const [occurredAt, setOccurredAt] = useState(() => initial?.occurredAt ?? Date.now());
+  const [snapshot] = useState(() => ({ type, accountId, toAccountId, categoryId, note, expression, occurredAt }));
+  const { leave } = useDiscardGuard(
+    extraDirty || isDirty({ type, accountId, toAccountId, categoryId, note, expression, occurredAt }, snapshot),
+  );
+
+  const amountMinor = evaluateAmountExpression(expression, currency.exponent);
+  const categories = type === "income" ? incomeCategories : expenseCategories;
+  const canSave =
+    extraValid &&
+    amountMinor !== null &&
+    amountMinor > 0 &&
+    accountId !== null &&
+    (type === "transfer" ? toAccountId !== null && toAccountId !== accountId : categoryId !== null);
+
+  const changeType = (next: EntryType) => {
+    if (next === type) return;
+    setType(next);
+    setCategoryId(null);
+    if (next === "transfer" && toAccountId === null) {
+      setToAccountId(accounts.find((account) => account.id !== accountId)?.id ?? null);
+    }
+  };
+
+  const save = async () => {
+    if (!canSave || pending) return;
+    if (await onSubmit({ type, amountMinor, accountId, toAccountId, categoryId, occurredAt, note })) leave();
+  };
+
+  const accountOptions: SelectOption<number>[] = accounts.map((account) => ({
+    value: account.id,
+    label: account.name,
+    description: formatMoney(account.balanceMinor),
+    icon: account.icon,
+    color: account.color,
+  }));
+  const categoryOptions: SelectOption<number>[] = categories.map((category) => ({
+    value: category.id,
+    label: category.name,
+    icon: category.icon,
+    color: category.color,
+    indent: category.depth === 1,
+  }));
+  const tone = type === "income" ? "income" : type === "expense" ? "expense" : "neutral";
+  // Projected balance of the account money leaves (expense / transfer source).
+  const source = type !== "income" ? accounts.find((account) => account.id === accountId) : undefined;
+  const reclaimed =
+    initial && initial.type !== "income" && initial.accountId === accountId ? initial.amountMinor : 0;
+
+  return (
+    <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <View style={[styles.topBar, { borderColor: colors.border }]}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.topButton} hitSlop={8}>
+          <X size={22} color={colors.text} />
+          <Text style={[styles.topText, { color: colors.text }]}>Cancel</Text>
+        </Pressable>
+        {title ? (
+          <Text numberOfLines={1} style={[styles.title, { color: colors.text }]} accessibilityRole="header">
+            {title}
+          </Text>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !canSave || pending }}
+          disabled={!canSave || pending}
+          onPress={save}
+          style={[styles.topButton, { opacity: canSave && !pending ? 1 : 0.4 }]}
+          hitSlop={8}
+        >
+          <Check size={22} color={colors.primary} />
+          <Text style={[styles.topText, { color: colors.primary }]}>Save</Text>
+        </Pressable>
+      </View>
+
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
+        {allowedTypes.length > 1 ? (
+          <View style={styles.typeRow}>
+            <SegmentedControl
+              options={TYPE_OPTIONS.filter((option) => allowedTypes.includes(option.value))}
+              value={type}
+              onChange={changeType}
+              disabled={typeLocked}
+            />
+          </View>
+        ) : null}
+
+        {accounts.length === 0 ? (
+          <View style={[styles.notice, { backgroundColor: colors.surfaceAlt }]}>
+            <Muted>You need an account before recording money.</Muted>
+            <Button label="Add an account" variant="secondary" onPress={() => router.push("/account")} />
+          </View>
+        ) : type === "transfer" ? (
+          <View style={styles.pickers}>
+            <View style={styles.flex}>
+              <SelectField label="From" value={accountId} options={accountOptions} onChange={setAccountId} />
+            </View>
+            <View style={styles.flex}>
+              <SelectField
+                label="To"
+                value={toAccountId}
+                options={accountOptions.filter((option) => option.value !== accountId)}
+                onChange={setToAccountId}
+                emptyMessage="Add a second account to transfer between accounts."
+              />
+            </View>
+          </View>
+        ) : (
+          <View style={styles.pickers}>
+            <View style={styles.flex}>
+              <SelectField label="Account" value={accountId} options={accountOptions} onChange={setAccountId} />
+            </View>
+            <View style={styles.flex}>
+              <SelectField
+                label="Category"
+                value={categoryId}
+                options={categoryOptions}
+                onChange={setCategoryId}
+                emptyMessage={`No ${type} categories yet.`}
+                emptyAction={
+                  <Button
+                    label={`Add ${type} category`}
+                    variant="secondary"
+                    onPress={() => router.push({ pathname: "/category", params: { kind: type } })}
+                  />
+                }
+              />
+            </View>
+          </View>
+        )}
+
+        <TextInput
+          value={note}
+          onChangeText={setNote}
+          placeholder="Notes (optional)"
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel="Notes"
+          maxLength={500}
+          style={[styles.note, { color: colors.text, backgroundColor: colors.surfaceAlt }]}
+        />
+
+        {renderAmountAccessory ? <View style={styles.date}>{renderAmountAccessory(amountMinor)}</View> : null}
+        {/* The balance warning compares home-currency amounts, so skip it for foreign amounts. */}
+        {!amountCurrency && source && amountMinor && amountMinor > 0 ? (
+          <View style={styles.date}>
+            <NegativeBalanceWarning accountName={source.name} resultMinor={source.balanceMinor + reclaimed - amountMinor} />
+          </View>
+        ) : null}
+        <AmountDisplay expression={expression} tone={tone} currencyOverride={amountCurrency ?? undefined} />
+        <AmountKeypad onKey={(key) => setExpression((current) => applyKey(current, key, currency.exponent))} />
+
+        <View style={styles.date}>
+          <DateTimeField value={occurredAt} onChange={setOccurredAt} label={dateLabel} />
+        </View>
+        {amountMinor !== null && amountMinor <= 0 && expression !== "" ? (
+          <Text style={[styles.hint, { color: colors.expense }]}>The amount must be greater than zero.</Text>
+        ) : null}
+        {extra ? <View style={styles.date}>{extra}</View> : null}
+        <View style={styles.hintBox}>
+          <ErrorText message={error} />
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  topBar: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: spacing.lg,
+    minHeight: 56,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  topButton: { flexDirection: "row", alignItems: "center", gap: spacing.xs, minHeight: 44 },
+  topText: { fontSize: font.title, fontWeight: "700" },
+  title: { flex: 1, textAlign: "center", fontSize: font.title, fontWeight: "800", marginHorizontal: spacing.sm },
+  body: { paddingBottom: spacing.xl, gap: spacing.md },
+  typeRow: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
+  pickers: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.lg },
+  flex: { flex: 1 },
+  notice: { marginHorizontal: spacing.lg, padding: spacing.md, borderRadius: radius.md, gap: spacing.sm },
+  note: {
+    marginHorizontal: spacing.lg,
+    minHeight: 48,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    fontSize: font.body,
+  },
+  date: { paddingHorizontal: spacing.lg },
+  hint: { paddingHorizontal: spacing.lg, fontSize: font.small },
+  hintBox: { paddingHorizontal: spacing.lg },
+});

@@ -43,6 +43,7 @@ export interface BackupSummary {
   credits: number;
   savingsGoals: number;
   budgets: number;
+  recurrences: number;
 }
 
 const appVersion = () => Constants.expoConfig?.version ?? "unknown";
@@ -114,7 +115,8 @@ function checkRows(key: BackupTableKey, rows: unknown): BackupRow[] {
         fail(`${key} #${index + 1} has an invalid ${column.name}.`);
       }
     }
-    const id = key === "settings" ? row.key : row.id;
+    const id =
+      key === "settings" ? row.key : key === "exchangeRates" ? `${row.currency}|${row.home_currency}|${row.rate_date}` : row.id;
     if (ids.has(id)) fail(`${key} has a duplicate id ${String(id)}.`);
     ids.add(id);
   });
@@ -129,6 +131,7 @@ function checkReferences(data: BackupData) {
   const credits = idSet(data.credits);
   const goals = idSet(data.savingsGoals);
   const transactions = idSet(data.transactions);
+  const recurrences = idSet(data.recurrences);
   const ref = (rows: BackupRow[], column: string, target: Set<unknown>, label: string) => {
     for (const row of rows) {
       const value = row[column];
@@ -140,6 +143,10 @@ function checkReferences(data: BackupData) {
   ref(data.categories, "parent_id", categories, "category");
   ref(data.debts, "account_id", accounts, "debt");
   ref(data.savingsGoals, "account_id", accounts, "savings goal");
+  ref(data.recurrences, "account_id", accounts, "recurrence");
+  ref(data.recurrences, "to_account_id", accounts, "recurrence");
+  ref(data.recurrences, "category_id", categories, "recurrence");
+  ref(data.transactions, "recurrence_id", recurrences, "record");
   ref(data.transactions, "category_id", categories, "record");
   ref(data.transactions, "debt_id", debts, "record");
   ref(data.transactions, "credit_id", credits, "record");
@@ -161,7 +168,9 @@ export function validateBackup(input: unknown): BackupEnvelope {
   const raw = input.data;
   const data = {} as BackupData;
   for (const key of Object.keys(BACKUP_TABLES) as BackupTableKey[]) {
-    data[key] = checkRows(key, raw[key] ?? (key === "settings" ? [] : undefined));
+    // Tables added after format v1 shipped may be absent from older backups.
+    const optional = key === "settings" || key === "recurrences" || key === "exchangeRates";
+    data[key] = checkRows(key, raw[key] ?? (optional ? [] : undefined));
   }
   checkReferences(data);
   return {
@@ -187,6 +196,7 @@ export function summarizeBackup(envelope: BackupEnvelope, source: "json" | "sqli
     credits: data.credits.length,
     savingsGoals: data.savingsGoals.length,
     budgets: data.budgets.length,
+    recurrences: data.recurrences.length,
   };
 }
 

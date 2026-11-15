@@ -13,9 +13,11 @@ export const SNAPSHOT_TABLES = [
   "debts",
   "credits",
   "savings_goals",
+  "recurrences",
   "transactions",
   "transaction_entries",
   "budgets",
+  "exchange_rates",
 ] as const;
 
 export type SnapshotTable = (typeof SNAPSHOT_TABLES)[number];

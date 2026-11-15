@@ -62,7 +62,8 @@ export function requireUsableAccount(
   return accountId;
 }
 
-function buildCommand(ex: DbExecutor, input: TransactionInput, existing?: { categoryId: number | null; accountIds: number[] }) {
+/** Validates an ordinary transaction and builds its header + signed entries. Reused by recurrences. */
+export function buildOrdinaryCommand(ex: DbExecutor, input: TransactionInput, existing?: { categoryId: number | null; accountIds: number[] }) {
   const amountMinor = requirePositiveAmount(input.amountMinor);
   const note = cleanNote(input.note);
   const dates = dateFields(input.occurredAt);
@@ -98,7 +99,7 @@ function buildCommand(ex: DbExecutor, input: TransactionInput, existing?: { cate
 
 export async function createTransaction(input: TransactionInput, idempotencyKey: string): Promise<number> {
   return runWrite((tx) => {
-    const { header, entries } = buildCommand(tx, input);
+    const { header, entries } = buildOrdinaryCommand(tx, input);
     const id = insertLedgerTransaction(tx, { ...header, idempotencyKey }, entries);
     // Remember the account (transfer: the From account) for the next + entry. Not the category.
     writeSetting(tx, "last_account_id", String(input.accountId));
@@ -117,7 +118,7 @@ export async function updateTransaction(id: number, input: TransactionInput): Pr
       throw invalidStateError("The type of a transaction can't change. Delete it and create a new one.");
     }
     const accountIds = findEntries(tx, [id]).map((entry) => entry.accountId);
-    const { header, entries } = buildCommand(tx, input, { categoryId: existing.categoryId, accountIds });
+    const { header, entries } = buildOrdinaryCommand(tx, input, { categoryId: existing.categoryId, accountIds });
     replaceLedgerTransaction(tx, id, header, entries);
   });
 }

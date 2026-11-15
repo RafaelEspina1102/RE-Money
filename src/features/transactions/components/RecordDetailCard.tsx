@@ -6,7 +6,7 @@ import { IconBadge } from "@/shared/components/AppIcon";
 import { Button, ErrorText, Muted } from "@/shared/components/controls";
 import { FloatingCard } from "@/shared/components/FloatingCard";
 import { MoneyText } from "@/shared/components/MoneyText";
-import { formatDateTime } from "@/shared/lib/dates";
+import { formatDateTime, formatLocalDate } from "@/shared/lib/dates";
 import { font, spacing, useAppTheme } from "@/shared/theme/theme";
 
 import { useDeleteTransaction, useRecordDetail } from "../hooks/useTransactions";
@@ -100,6 +100,27 @@ export function RecordDetailCard({ id }: { id: number }) {
           <Muted>Note</Muted>
           <Text style={{ color: colors.text, fontSize: font.body, flexShrink: 1, textAlign: "right" }}>{data.note}</Text>
         </View>
+      ) : null}
+      {data.foreign ? (
+        <>
+          <View style={styles.line}>
+            <Muted>Original amount</Muted>
+            <Text style={{ color: colors.text, fontSize: font.body, fontWeight: "700" }}>{data.foreign.label}</Text>
+          </View>
+          <View style={styles.line}>
+            <Muted>Exchange rate</Muted>
+            <Text style={{ color: colors.text, fontSize: font.body }}>
+              {data.foreign.rateLabel} ({formatLocalDate(data.foreign.rateDate, currency.locale)})
+            </Text>
+          </View>
+          {data.foreign.approximate ? (
+            <Muted>Approximate: no rate was available for the record&apos;s date, so the nearest saved rate was used.</Muted>
+          ) : null}
+          {data.foreign.edited ? <Muted>The amount was edited after conversion (e.g. to the amount actually charged).</Muted> : null}
+        </>
+      ) : null}
+      {data.recurring ? (
+        <Muted>Added automatically by a recurrence. Editing or deleting it here doesn&apos;t change the recurrence.</Muted>
       ) : null}
       {data.linked ? (
         <Muted>

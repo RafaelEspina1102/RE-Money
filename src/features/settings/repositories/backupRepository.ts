@@ -9,6 +9,8 @@ import {
   categories,
   credits,
   debts,
+  exchangeRates,
+  recurrences,
   savingsGoals,
   transactionEntries,
   transactions,
@@ -28,9 +30,11 @@ export const BACKUP_TABLES = {
   debts,
   credits,
   savingsGoals,
+  recurrences,
   transactions,
   transactionEntries,
   budgets,
+  exchangeRates,
 } as const satisfies Record<string, SQLiteTable>;
 
 export type BackupTableKey = keyof typeof BACKUP_TABLES;
@@ -43,9 +47,11 @@ export const TABLE_NAMES: Record<BackupTableKey, string> = {
   debts: "debts",
   credits: "credits",
   savingsGoals: "savings_goals",
+  recurrences: "recurrences",
   transactions: "transactions",
   transactionEntries: "transaction_entries",
   budgets: "budgets",
+  exchangeRates: "exchange_rates",
 };
 
 export function readAllTables(ex: DbExecutor): BackupData {
@@ -76,7 +82,7 @@ export function replaceAllData(ex: DbExecutor, data: BackupData): void {
   // Children first. Entries cascade from transactions. `parent_id` is ON DELETE
   // RESTRICT, which SQLite enforces row by row, so detach subcategories first.
   ex.run(sql`UPDATE categories SET parent_id = NULL`);
-  for (const table of ["transactions", "budgets", "debts", "credits", "savings_goals", "categories", "accounts", "app_settings"]) {
+  for (const table of ["transactions", "recurrences", "budgets", "debts", "credits", "savings_goals", "categories", "accounts", "app_settings", "exchange_rates"]) {
     ex.run(sql`DELETE FROM ${sql.identifier(table)}`);
   }
   ex.run(sql`DELETE FROM sqlite_sequence`);

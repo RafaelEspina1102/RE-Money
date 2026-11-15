@@ -11,7 +11,10 @@ import {
   type TransactionType,
 } from "@/db/schema";
 import { lastDayOfPeriod, todayLocalDate } from "@/shared/lib/dates";
+import { convertMinor, findForeignCurrency, formatForeign, formatScaledRate } from "@/shared/lib/currency";
 import { notFoundError } from "@/shared/lib/errors";
+
+import { readAllSettings } from "../../settings/repositories/settingsRepository";
 
 import { accountBalancesAsOf, findEntries, sumByType } from "../repositories/ledgerRepository";
 import { isOrdinaryType } from "./transactionService";
@@ -35,6 +38,17 @@ export interface RecordRow {
   note: string | null;
   linked: { owner: LinkedOwner; id: number } | null;
   isFuture: boolean;
+  /** Added automatically by a recurrence. */
+  recurring: boolean;
+  /** Foreign-currency occurrence details, e.g. "USD 15.99 @ 63.72". */
+  foreign: {
+    label: string;
+    rateLabel: string;
+    rateDate: string;
+    approximate: boolean;
+    /** The peso amount was edited after conversion (e.g. to the statement amount). */
+    edited: boolean;
+  } | null;
 }
 
 export interface RecordGroup {
@@ -68,6 +82,24 @@ const TYPE_ICONS: Partial<Record<TransactionType, string>> = {
 };
 
 const NEUTRAL_COLOR = "#78909C";
+
+function homeExponent(): number {
+  const value = Number(readAllSettings(db).currency_exponent);
+  return Number.isInteger(value) && value >= 0 && value <= 3 ? value : 2;
+}
+
+function foreignDetails(t: typeof transactions.$inferSelect): RecordRow["foreign"] {
+  const currency = findForeignCurrency(t.originalCurrency);
+  if (!currency || t.originalAmountMinor === null || t.exchangeRateScaled === null || t.rateDate === null) return null;
+  const converted = convertMinor(t.originalAmountMinor, t.exchangeRateScaled, currency.exponent, homeExponent());
+  return {
+    label: formatForeign(t.originalAmountMinor, currency),
+    rateLabel: formatScaledRate(t.exchangeRateScaled),
+    rateDate: t.rateDate,
+    approximate: t.rateDate !== t.localDate,
+    edited: converted !== t.amountMinor,
+  };
+}
 
 function loadRecordRows(condition: ReturnType<typeof eq>): RecordRow[] {
   const rows = db
@@ -127,6 +159,8 @@ function loadRecordRows(condition: ReturnType<typeof eq>): RecordRow[] {
       occurredAt: t.occurredAt,
       note: t.note,
       isFuture: t.localDate > today,
+      recurring: t.recurrenceId !== null,
+      foreign: foreignDetails(t),
     };
 
     if (t.type === "income" || t.type === "expense") {

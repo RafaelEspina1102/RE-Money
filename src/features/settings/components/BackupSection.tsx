@@ -19,7 +19,8 @@ function describe(summary: BackupSummary, locale: string): string {
   return (
     `${summary.source === "sqlite" ? "Database file" : "Backup"} from ${when}:\n` +
     `${summary.accounts} accounts, ${summary.categories} categories, ${summary.transactions} records, ` +
-    `${summary.budgets} budgets, ${summary.debts} debts, ${summary.credits} credits, ${summary.savingsGoals} savings goals.`
+    `${summary.budgets} budgets, ${summary.debts} debts, ${summary.credits} credits, ${summary.savingsGoals} savings goals, ` +
+    `${summary.recurrences} recurrences.`
   );
 }
 
