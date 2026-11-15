@@ -13,7 +13,9 @@
 - `npm run lint`
 - `npm run typecheck` (`tsc --noEmit`)
 - `npm run start` / `npm run android` start the Metro dev server, not a native build.
-- `npx expo run:android` creates a development build on a device/emulator.
+- `npx expo run:android` creates a development build on a device/emulator (needs Java 17 + Android SDK; not installed in this WSL).
+- Installable APK: `npx eas-cli@latest build -p android --profile preview` (EAS cloud, project `@shogunex/RE-Money`). `production` profile makes an AAB for the Play Store. Expo stores the signing keystore; never regenerate it or existing installs can't update.
+- `eas.json` uses `appVersionSource: local`: bump `expo.android.versionCode` in `app.json` before every build you install over an older one.
 - `npx expo-doctor`
 - `npm run db:generate` / `npm run db:check` (drizzle-kit)
 - No Jest/test script is configured yet; do not claim tests pass.
