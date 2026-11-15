@@ -1,0 +1,109 @@
+import { sql } from "drizzle-orm";
+
+import type { DbExecutor } from "./client";
+
+export interface IntegrityViolation {
+  check: string;
+  ids: number[];
+}
+
+/**
+ * Read-only ledger checks (architecture §10.11, §12.12). Never repairs data.
+ * Used at startup in development and by backup restore, which refuses to
+ * commit a backup that breaks these rules.
+ */
+const CHECKS: { check: string; query: ReturnType<typeof sql> }[] = [
+  {
+    check: "income/expense must have exactly one entry with the right sign",
+    query: sql`SELECT t.id FROM transactions t
+      WHERE t.type IN ('income','expense')
+      AND (SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) <> 1
+       OR t.type = 'income' AND EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id AND e.amount_minor <> t.amount_minor)
+       OR t.type = 'expense' AND EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id AND e.amount_minor <> -t.amount_minor)`,
+  },
+  {
+    check: "transfer must have two entries on different accounts summing to zero",
+    query: sql`SELECT t.id FROM transactions t WHERE t.type = 'transfer' AND (
+      (SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) <> 2
+      OR (SELECT SUM(amount_minor) FROM transaction_entries e WHERE e.transaction_id = t.id) <> 0
+      OR (SELECT COUNT(DISTINCT account_id) FROM transaction_entries e WHERE e.transaction_id = t.id) <> 2
+      OR NOT EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id AND e.amount_minor = t.amount_minor))`,
+  },
+  {
+    check: "linked movement must have one entry with the right sign",
+    query: sql`SELECT t.id FROM transactions t
+      WHERE t.type IN ('debt_repay','debt_collect','credit_payment','savings_deposit','savings_withdraw')
+      AND ((SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) <> 1
+        OR EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id AND e.amount_minor <>
+          CASE WHEN t.type IN ('debt_collect','savings_withdraw') THEN t.amount_minor ELSE -t.amount_minor END))`,
+  },
+  {
+    check: "debt funding must have at most one entry with the right sign",
+    query: sql`SELECT t.id FROM transactions t WHERE t.type IN ('debt_borrow','debt_lend')
+      AND ((SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) > 1
+        OR EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id AND e.amount_minor <>
+          CASE WHEN t.type = 'debt_borrow' THEN t.amount_minor ELSE -t.amount_minor END))`,
+  },
+  {
+    check: "category kind must match transaction type",
+    query: sql`SELECT t.id FROM transactions t JOIN categories c ON c.id = t.category_id WHERE c.kind <> t.type`,
+  },
+  {
+    check: "debt event type must match debt direction",
+    query: sql`SELECT t.id FROM transactions t JOIN debts d ON d.id = t.debt_id
+      WHERE (d.direction = 'borrowed' AND t.type NOT IN ('debt_borrow','debt_repay'))
+         OR (d.direction = 'lent' AND t.type NOT IN ('debt_lend','debt_collect'))`,
+  },
+  {
+    check: "debt may have at most one funding transaction equal to its principal",
+    query: sql`SELECT d.id FROM debts d WHERE
+      (SELECT COUNT(*) FROM transactions t WHERE t.debt_id = d.id AND t.type IN ('debt_borrow','debt_lend')) > 1
+      OR EXISTS (SELECT 1 FROM transactions t WHERE t.debt_id = d.id AND t.type IN ('debt_borrow','debt_lend') AND t.amount_minor <> d.principal_minor)`,
+  },
+  {
+    check: "debt payments must not exceed the principal",
+    query: sql`SELECT d.id FROM debts d WHERE COALESCE((SELECT SUM(amount_minor) FROM transactions t
+      WHERE t.debt_id = d.id AND t.type IN ('debt_repay','debt_collect')), 0) > d.principal_minor`,
+  },
+  {
+    check: "credit payments must not exceed the amount owed",
+    query: sql`SELECT c.id FROM credits c WHERE COALESCE((SELECT SUM(amount_minor) FROM transactions t
+      WHERE t.credit_id = c.id), 0) > c.initial_owed_minor`,
+  },
+  {
+    check: "savings progress must not be negative",
+    query: sql`SELECT g.id FROM savings_goals g WHERE COALESCE((SELECT SUM(CASE WHEN type = 'savings_deposit'
+      THEN amount_minor ELSE -amount_minor END) FROM transactions t WHERE t.savings_goal_id = g.id), 0) < 0`,
+  },
+  {
+    check: "budget must be on a top-level expense category",
+    query: sql`SELECT b.id FROM budgets b JOIN categories c ON c.id = b.category_id
+      WHERE c.kind <> 'expense' OR c.parent_id IS NOT NULL`,
+  },
+  {
+    check: "subcategory must have a top-level parent of the same kind",
+    query: sql`SELECT c.id FROM categories c JOIN categories p ON p.id = c.parent_id
+      WHERE p.kind <> c.kind OR p.parent_id IS NOT NULL`,
+  },
+];
+
+export function findIntegrityViolations(ex: DbExecutor): IntegrityViolation[] {
+  const violations: IntegrityViolation[] = [];
+  for (const { check, query } of CHECKS) {
+    const ids = ex.all<{ id: number }>(query).map((row) => Number(row.id));
+    if (ids.length > 0) violations.push({ check, ids });
+  }
+  return violations;
+}
+
+/** Development-only startup diagnostic: logs violations with IDs, never repairs. */
+export function logIntegrityViolations(ex: DbExecutor): void {
+  try {
+    const violations = findIntegrityViolations(ex);
+    for (const violation of violations) {
+      console.warn(`[RE-Money integrity] ${violation.check}: ids ${violation.ids.join(", ")}`);
+    }
+  } catch (error) {
+    console.warn("[RE-Money integrity] diagnostics failed to run", error);
+  }
+}

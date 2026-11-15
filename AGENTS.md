@@ -4,18 +4,18 @@
 
 - Offline-first Android budgeting app. Expo SDK 58 / React Native 0.88 / React 19.3 / TypeScript / Expo Router / expo-sqlite + Drizzle. Target Android 13. No backend, API, auth, cloud DB, or network calls in core features.
 - Read `docs/architecture.md` before feature work; §10 (ledger) and §12 (integrity) are binding. Product spec: `docs/Android-Budget-App.md`.
-- Early stage: M0 foundation. Do not assume features exist. As of writing: `src/app` has a bare Stack; `src/db/migrate.ts` and `seed.ts` are empty; only `app_settings` exists in the schema. Inspect `src/` before changing behavior.
+- First implementation of every screen exists (M0–M8 scope: including backup/restore, locale and first-day settings, error boundaries, and the recovery screen; no automated tests or release work yet). Full schema + migrations exist. Feature behaviour follows MoneyWallet per `docs/features/*.md`; see `CLAUDE.md` for the code map. Inspect `src/` before changing behavior.
 
 ## Commands
 
 - npm is the package manager (`package-lock.json`); there is no bun lock.
 - `npx expo install <pkg>` for Expo/RN packages. Do not `npm install` them directly.
 - `npm run lint`
-- `npx tsc --noEmit` (there is no `typecheck` script yet)
+- `npm run typecheck` (`tsc --noEmit`)
 - `npm run start` / `npm run android` start the Metro dev server, not a native build.
 - `npx expo run:android` creates a development build on a device/emulator.
 - `npx expo-doctor`
-- `npx drizzle-kit generate` / `npx drizzle-kit check`
+- `npm run db:generate` / `npm run db:check` (drizzle-kit)
 - No Jest/test script is configured yet; do not claim tests pass.
 - `example/` is a moved starter and is gitignored; do not edit it. If tsc reports errors there, exclude `example` in `tsconfig.json` (it is currently included by `**/*.ts`).
 - Run lint and typecheck before declaring a task done.
@@ -27,7 +27,8 @@
 - `src/db/client.ts` is the only SQLite/Drizzle connection. Keep `enableChangeListener: true` for live queries, the WAL/foreign_keys/busy_timeout PRAGMAs, and `withWriteLock` for writes.
 - Schema source is `src/db/schema/index.ts`; `drizzle.config.ts` points there. Root `db/schema.ts` is a stale duplicate — edit the `src` file.
 - Generated migrations live in `drizzle/`; never edit an applied migration. `.sql` bundling depends on `babel-plugin-inline-import` (`.sql`) and Metro's `sql` source extension.
-- `initializeDatabase()` currently only sets PRAGMAs. Migrations and settings seeding are not wired yet; finish `migrate.ts`/`seed.ts` before assuming startup is complete.
+- `initializeDatabase()` sets PRAGMAs, runs migrations, then seeds default settings. `DatabaseProvider` keeps the splash up and shows a recovery screen on failure.
+- Drizzle's expo-sqlite `db.transaction()` is synchronous: never pass an async callback. Write through `runWrite((tx) => ...)` in `src/db/client.ts` (write lock + transaction + error translation) using sync `.run()/.get()/.all()`.
 
 ## Financial rules
 
@@ -44,6 +45,6 @@
 - TypeScript is strict; alias `@/*` maps to `src/*`.
 - Expo SDK 58 pins React Native 0.88 and React 19.3. Verify Expo APIs against `https://docs.expo.dev/versions/v58.0.0/` and `https://docs.expo.dev/llms.txt`; do not answer from memory.
 - Do not create or hand-edit `ios/` or `android/`; they are generated (CNG). Configure native behavior in `app.json` and config plugins.
-- Add feature dependencies only when needed, via `npx expo install`. No chart, state, form, or test libraries are configured yet.
+- Add feature dependencies only when needed, via `npx expo install`. Installed for features: `react-native-svg` (charts are hand-drawn), `@react-native-community/datetimepicker`, `@react-navigation/drawer`, `lucide-react-native`, `expo-file-system`, `expo-sharing`, `expo-document-picker` (backup). No chart, state, form, or test libraries.
 - `npm run reset-project` is stale (`scripts/reset-project.js` was removed); do not run it.
-- `app.json` currently has no `android.package`; add one before a native build if it is still missing.
+- `app.json` has `android.allowBackup: false` (ADR-016) but still no `android.package`; add one before a native build.

@@ -14,7 +14,7 @@ function getDefaultLocale(): string {
   }
 }
 
-function getDefaultSettings(): DefaultSetting[] {
+export function getDefaultSettings(): DefaultSetting[] {
   return [
     { key: "currency_code", value: "PHP" },
     { key: "currency_symbol", value: "₱" },

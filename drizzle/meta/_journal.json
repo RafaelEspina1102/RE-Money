@@ -8,6 +8,13 @@
       "when": 1793825773066,
       "tag": "0000_chemical_supernaut",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1794658671050,
+      "tag": "0001_ledger_schema",
+      "breakpoints": true
     }
   ]
 }

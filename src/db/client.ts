@@ -1,6 +1,10 @@
 import { drizzle } from "drizzle-orm/expo-sqlite";
+import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import * as SQLite from "expo-sqlite";
 
+import { translateDatabaseError } from "@/shared/lib/errors";
+
+import { logIntegrityViolations } from "./diagnostics";
 import { runMigrations } from "./migrate";
 import * as schema from "./schema";
 import { seedSettings } from "./seed";
@@ -27,6 +31,15 @@ export const sqlite = SQLite.openDatabaseSync(DATABASE_NAME, {
 export const db = drizzle(sqlite, { schema });
 
 export type AppDatabase = typeof db;
+
+/**
+ * Either the root client or a transaction handle. Repositories accept this so
+ * they can run inside a service-owned transaction.
+ *
+ * Drizzle's expo-sqlite driver is synchronous: inside a transaction use the
+ * sync terminators `.run()`, `.get()` and `.all()`, never `await`.
+ */
+export type DbExecutor = BaseSQLiteDatabase<"sync", SQLite.SQLiteRunResult, typeof schema>;
 
 let initializationPromise: Promise<void> | null = null;
 
@@ -70,8 +83,11 @@ async function setupDatabase(): Promise<void> {
     );
   }
 
-  await runMigrations(db);
+  await runMigrations(sqlite, db);
   await seedSettings(db);
+
+  // Development-only read-only ledger check (architecture §12.12). Skipped in production.
+  if (__DEV__) logIntegrityViolations(db);
 }
 
 let writeQueue: Promise<unknown> = Promise.resolve();
@@ -95,4 +111,27 @@ export function withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
   );
 
   return result;
+}
+
+/**
+ * Runs `work` inside one SQLite transaction, serialized by the write lock.
+ *
+ * `work` MUST be synchronous. Drizzle's expo-sqlite transaction commits as soon
+ * as the callback returns, so an async callback would commit before its writes.
+ * Any thrown error rolls the transaction back and is translated to an AppError.
+ */
+export function runWrite<T>(work: (tx: DbExecutor) => T): Promise<T> {
+  return withWriteLock(async () => {
+    try {
+      return db.transaction((tx) => {
+        const result = work(tx);
+        if (result instanceof Promise) {
+          throw new Error("runWrite callbacks must be synchronous.");
+        }
+        return result;
+      });
+    } catch (error) {
+      throw translateDatabaseError(error);
+    }
+  });
 }

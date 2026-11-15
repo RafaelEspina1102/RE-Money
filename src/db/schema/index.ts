@@ -1,7 +1,8 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-
-export const appSettings = sqliteTable("app_settings", {
-  key: text("key").primaryKey(),
-  value: text("value").notNull(),
-  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
-});
+export * from "./accounts";
+export * from "./budgets";
+export * from "./categories";
+export * from "./credits";
+export * from "./debts";
+export * from "./savings";
+export * from "./settings";
+export * from "./transactions";

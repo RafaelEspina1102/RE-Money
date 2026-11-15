@@ -16,14 +16,9 @@ RE-Money is an offline-first Android budgeting application. It tracks accounts, 
 
 ### 1.2 Current repository state
 
-At the time of writing, the repository is **greenfield**:
+This document was written when the repository was greenfield. The Expo scaffold, the full Drizzle schema, generated migrations, and a first implementation of every tab and sidebar screen now exist under `src/`. Route paths written as `app/` in this document live in `src/app/`.
 
-- `docs/Android-Budget-App.md` exists and is the functional requirements document.
-- There is no `package.json`, `app.json`, `tsconfig.json`, `src/`, or existing application code.
-- There is no schema or migration to preserve.
-- The `docs/` directory exists.
-
-Because there is no existing implementation, there are no legacy migration constraints. The architecture below is the proposed starting point. If a scaffold is added before implementation begins, it must be reconciled with this document rather than silently diverging from it.
+**Behaviour reference.** Transactions, Categories, Overview (Analysis), Debts, and Savings follow the behaviour of the open-source MoneyWallet app (`../moneywallet`). The per-feature mapping, including every deliberate difference, is in [`docs/features/`](./features/): [transactions](./features/transactions.md), [categories](./features/categories.md), [overview](./features/overview.md), [debts](./features/debts.md), [savings](./features/savings.md). Where those files and this document disagree on behaviour, the feature file is newer; the ledger rules in §10 and §12 still bind both.
 
 The requirements document contains a meta-request for a prompt that would generate this architecture. That is not an application feature and is outside the scope of this document.
 
@@ -787,6 +782,9 @@ Relationships:
 | `name` | TEXT | no | — | User-visible category name. |
 | `kind` | TEXT | no | — | `'income'` or `'expense'`. |
 | `icon` | TEXT | no | `'tag'` | Lucide icon name. |
+| `color` | TEXT | no | `'#607D8B'` | Hex colour for icon badge and chart slice. |
+| `parent_id` | INTEGER | yes | `NULL` | Optional parent (MoneyWallet-style, one level). Same kind; parent must itself be top-level. |
+| `show_in_reports` | INTEGER (bool) | no | `1` | `0` hides the category from Analysis charts only (MoneyWallet `show_report`). |
 | `sort_order` | INTEGER | no | `0` | Display order within its kind. |
 | `archived_at` | INTEGER | yes | `NULL` | Epoch ms when archived. |
 | `created_at` | INTEGER | no | now | Epoch ms. |
@@ -798,6 +796,7 @@ Constraints and indexes:
 - `CHECK (kind IN ('income', 'expense'))`.
 - Partial unique index on `(kind, lower(name))` where `archived_at IS NULL`.
 - Index on `(kind, archived_at, sort_order)`.
+- `parent_id` → `categories.id` `ON DELETE RESTRICT`; index on `(parent_id)`. Same-kind and one-level rules are enforced in the category service.
 
 Relationships:
 
@@ -927,6 +926,7 @@ Indexes:
 | `id` | INTEGER | no | autoincrement | Primary key. |
 | `direction` | TEXT | no | — | `'borrowed'` (you owe) or `'lent'` (you are owed). |
 | `name` | TEXT | no | — | Person, institution, or description. |
+| `icon` | TEXT | no | `'handshake'` | Lucide icon name. |
 | `principal_minor` | INTEGER | no | — | Original amount. |
 | `start_date` | TEXT | no | — | `YYYY-MM-DD`. |
 | `due_date` | TEXT | yes | `NULL` | Optional expiration date. |
@@ -989,9 +989,12 @@ Relationships:
 |---|---|---|---|---|
 | `id` | INTEGER | no | autoincrement | Primary key. |
 | `name` | TEXT | no | — | Goal name. |
+| `icon` | TEXT | no | `'piggy-bank'` | Lucide icon name. |
 | `target_minor` | INTEGER | no | — | Target amount. |
+| `account_id` | INTEGER | yes | `NULL` | Default account pre-filled in deposit/withdraw (MoneyWallet `saving_wallet`). `ON DELETE SET NULL`. Every movement still picks its own account. |
 | `start_date` | TEXT | no | — | `YYYY-MM-DD`. |
 | `due_date` | TEXT | yes | `NULL` | Optional target date. |
+| `completed_at` | INTEGER | yes | `NULL` | Set when the user closes the goal with "Withdraw everything" (MoneyWallet `complete`). A user action, not a cached total. |
 | `note` | TEXT | yes | `NULL` | Optional note. |
 | `archived_at` | INTEGER | yes | `NULL` | Archive instead of destroying history. |
 | `created_at` | INTEGER | no | now | Epoch ms. |
@@ -1440,7 +1443,7 @@ savings_progress(goal) =
   WHERE savings_goal_id = :goal
 ```
 
-A goal is **completed** when `savings_progress >= target_minor`. Completion is derived, not stored. If a later withdrawal drops progress below the target, the goal returns to the Running tab. This is deterministic and avoids a stale status column.
+A goal is **completed** when `savings_progress >= target_minor` **or** `completed_at IS NOT NULL`. Reaching the target is derived; if a later withdrawal drops an open goal below target, it returns to the Running tab. `completed_at` is set only by the MoneyWallet-style "Withdraw everything" action, which withdraws the full progress and closes the goal so it stays in Completed even though its progress is now zero. Closed goals accept no deposits. See [`features/savings.md`](./features/savings.md).
 
 #### 10.6.8 Category analysis
 
@@ -1638,7 +1641,7 @@ Services are plain functions, not classes. Repositories are plain objects or fun
 | Services | `createAccount`, `updateAccount`, `deleteOrArchiveAccount`, `getAccountBalances`, `getAccountsSummary`. |
 | Repositories | `accountRepository` (CRUD, list, archive), `entryRepository`/shared ledger query for balances. |
 | Tables | `accounts`, `transaction_entries`, `transactions`. |
-| Business rules | Name required and unique among active accounts; the add form pre-fills `Untitled` and an opening balance of `0`; opening balance integer; new accounts start active; delete only if no entries, otherwise archive; archived accounts stay in historical balances but are hidden from pickers; opening balance editable only before the first transaction. |
+| Business rules | Name required and unique among active accounts; the add form pre-fills `Untitled` and an opening balance of `0`; opening balance integer; new accounts start active; delete only if no entries, otherwise archive; archived accounts stay in historical balances but are hidden from pickers; opening balance stays editable after transactions exist (owner decision 2026-11-15) and every derived balance from `opened_on` updates; a negative balance is allowed but flagged in the Accounts list and in forms. |
 | Dependencies | Transactions feature's ledger queries for balances; no dependency on UI. |
 
 The Accounts header shows:
@@ -1659,7 +1662,7 @@ Archived accounts are shown in a separate collapsed "Archived" section or with a
 | Services | `createCategory`, `updateCategory`, `deleteOrArchiveCategory`, `getCategoriesSummary`. |
 | Repositories | `categoryRepository`, plus transaction/budget usage queries. |
 | Tables | `categories`, `transactions`, `budgets`. |
-| Business rules | Name required and unique within kind among active categories; kind immutable; income categories appear first, then expense; only expense categories can be budgeted; delete only if unused, otherwise archive; archived categories remain on historical rows. |
+| Business rules | Name required and unique within kind among active categories; kind immutable; optional one-level parent of the same kind (MoneyWallet); income categories appear first, then expense, children under their parent; only top-level expense categories can be budgeted and their spent includes children; delete only if unused and childless, otherwise archive; archived categories remain on historical rows. See [`features/categories.md`](./features/categories.md). |
 | Dependencies | Transactions and budgets for usage checks. |
 
 The header uses the same all-time total expense/income summary as Accounts. The add-category card has a kind toggle (income/expense), name, and icon.
@@ -1734,7 +1737,9 @@ The period summary shows monthly expense, monthly income, and total balance at t
 | Business rules | Expense and Income modes include only their respective ordinary types; categories with zero are omitted; percentages are computed from minor units with largest-remainder rounding; Cash Flow mode includes all non-transfer cash movements and lists transfers separately; no debt/savings/credit event is counted as ordinary income or expense. |
 | Dependencies | Categories and transactions. |
 
-The donut chart is drawn with `react-native-svg`. Each slice uses a category color derived deterministically from the category ID and the theme palette. The legend shows category icon, name, amount, and percentage. The breakdown list below repeats the values in a readable table.
+Analysis is RE-Money's version of MoneyWallet's Overview: subcategories roll into their parent, categories with `show_in_reports = 0` are excluded, and every mode ends with a 6-month income/expense/net trend. Tapping a category opens its own 6-month trend. Details: [`features/overview.md`](./features/overview.md).
+
+The donut chart is drawn with `react-native-svg`. Each slice uses the category's stored colour. The legend shows category icon, name, amount, and percentage. The breakdown list below repeats the values in a readable table.
 
 ### 11.7 Budget
 
@@ -1771,7 +1776,7 @@ The copy flow:
 | Business rules | Direction required; name and amount required; amount positive; optional account creates a funding transaction; no account means no funding transaction; repayments only for borrowed debts; collections only for lent debts; payment amount cannot exceed outstanding; partial payments allowed; linked transactions are blocked from Records; deleting a debt with history is destructive and owner-only; reduce principal below already-paid amount is blocked. |
 | Dependencies | Accounts, transactions (ledger), records (display). |
 
-The Debt tab header shows total borrowed outstanding (payable) and total lent outstanding (receivable). Each debt row shows name, original amount, remaining amount, optional due date, and a Pay/Collect button.
+The Debt tab header shows total borrowed outstanding (payable) and total lent outstanding (receivable). Each debt row shows name, original amount, remaining amount, a progress bar, optional due date ("Due"/"Overdue"), and a Pay/Collect button; archived debts are listed in a separate section, as in MoneyWallet. See [`features/debts.md`](./features/debts.md).
 
 ### 11.9 Credits
 
@@ -1796,7 +1801,7 @@ The Debt tab header shows total borrowed outstanding (payable) and total lent ou
 | Services | `createSavingsGoal`, `updateSavingsGoal`, `recordSavingsDeposit`, `recordSavingsWithdrawal`, `archiveSavingsGoal`, `deleteSavingsGoalWithHistory`, `getSavingsProgress`. |
 | Repositories | `savingsRepository`, shared ledger/transaction repository. |
 | Tables | `savings_goals`, `transactions`, `transaction_entries`, `accounts`. |
-| Business rules | Name and target required; target positive; initial amount non-negative; initial amount greater than zero requires a source account and creates a deposit transaction; deposits positive; withdrawals cannot exceed progress; progress is derived; completion is derived; a withdrawal below target returns the goal to Running; linked transactions are blocked from Records; deleting a goal with history is owner-only and destructive. |
+| Business rules | Name and target required; target positive; initial amount non-negative; initial amount greater than zero requires a source account and creates a deposit transaction; deposits positive; withdrawals cannot exceed progress; progress is derived; completion is progress ≥ target or a user close via "Withdraw everything"; a withdrawal below target returns an open goal to Running; closed goals accept no deposits; linked transactions are blocked from Records; deleting a goal with history is owner-only and destructive. See [`features/savings.md`](./features/savings.md). |
 | Dependencies | Accounts, transactions (ledger), records. |
 
 ### 11.11 Settings
@@ -1809,7 +1814,7 @@ The Debt tab header shows total borrowed outstanding (payable) and total lent ou
 | Services | `updateSetting`, `exportBackup`, `restoreFromBackup`, `validateBackup`. |
 | Repositories | `settingsRepository`, export/import queries across all tables. |
 | Tables | `app_settings` and all financial tables for export/restore. |
-| Business rules | Currency defaults to PHP and is configurable; changes apply to display only and do not rewrite stored integer amounts; export is versioned; restore validates format and schema before clearing data; restore is atomic; SQLite file restore requires a restart; no network. |
+| Business rules | Currency defaults to PHP and is configurable; changes apply to display only and do not rewrite stored integer amounts; export is versioned; locale and first day of week are display preferences (first day of week drives the date picker); restore validates format, schema version and references before clearing data, then re-runs the §10.11 integrity checks inside the restore transaction; restore is atomic; a `.db` backup is read in memory and restored through the same path, so no restart is needed; no network. |
 | Dependencies | All features for export/import, but only at the repository/service layer. |
 
 ### 11.12 Transaction creation and linked features: summary
@@ -1916,7 +1921,7 @@ Services use one database transaction per user action. Rules:
 - Archived accounts remain in historical records, balances, and totals.
 - An account with entries cannot be hard-deleted; it must be archived.
 - An account with no entries may be hard-deleted.
-- The account's opening balance is editable only before its first entry. After that, only name and icon are editable. This avoids rewriting the meaning of historical balances.
+- The account's opening balance stays editable after entries exist (owner decision, 2026-11-15). Because balances are derived, every month from `opened_on` re-derives automatically; the edit form says so.
 
 ### 12.8 Archived categories
 
@@ -2068,7 +2073,7 @@ A process kill in the middle of a write cannot corrupt the database because SQLi
 
 - Use Expo SQLite's serialization API to obtain a consistent snapshot, or checkpoint WAL before copying the file.
 - The snapshot can be written to a user-chosen file and shared.
-- Restore from a SQLite file requires replacing the database before it is opened. The app should close the connection, validate the file with `PRAGMA integrity_check`, replace the file, and restart.
+- As built, a `.db` backup is never swapped in as the live file. It is opened in memory (`deserializeDatabaseAsync`), its rows are read into the JSON envelope, and it is restored through the same validation and atomic transaction as JSON. No restart is needed and a bad file cannot replace the live database.
 - File restore is for advanced users and exact backups. JSON remains the recommended path.
 
 #### Backup before migrations
@@ -2577,7 +2582,7 @@ These are no longer open:
 | A-02 | Negative account balances are allowed with a warning. | Allow them; blocking transfers/expenses would frustrate users who record offline. Do not hide the warning. |
 | A-03 | Debt/credit interest, fees, and write-offs are out of scope. | Record them as ordinary expenses if needed. Add first-class support only if the product requires amortization. |
 | A-04 | Savings progress is not part of Total Balance. | Show it separately in Savings. A future "net worth" card can combine accounts + savings − payables + receivables. |
-| A-05 | Account opening balance is editable only before the first transaction. | Enforce in the service; after that, offer a future balance-adjustment transaction if needed. |
+| A-05 | ~~Account opening balance is editable only before the first transaction.~~ **Superseded 2026-11-15:** the owner wants it editable at any time. | Implemented: the service allows the edit; derived balances update everywhere. |
 | A-06 | Credit card purchases are not captured; credit is an existing owed balance. | Keep v1 simple. Add purchase capture only with a clear product decision. |
 | A-07 | Partial debt/credit payments are allowed; overpayment is blocked. | Implement partial payments; block overpayment with a clear message. |
 | A-08 | Budget "Total spent" means spending in budgeted categories. Unbudgeted categories have their own subtotal. | Show both clearly so the user is not misled. |
@@ -2592,17 +2597,19 @@ These are no longer open:
 | A-17 | The first day of the week does not affect monthly periods. | Store it as a display preference only. Monthly periods remain calendar months. |
 | A-18 | Percentage display uses largest-remainder rounding. | Implement in the analysis utility and test the sum-to-100 rule. |
 
-### 18.3 Open questions for the product owner
+### 18.3 Product questions — resolved (2026-11-15)
 
-These do not block the architecture, but they should be answered before the related milestone:
+The owner answered 6 and 7 and 5 directly, and asked that MoneyWallet's behaviour decide the rest (see `docs/features/`).
 
-1. **Should completed savings goals remain editable?** Recommendation: allow deposits/withdrawals and automatically reopen if progress drops below target.
-2. **Should archived accounts appear in the Accounts tab by default?** Recommendation: hide behind a collapsed "Archived" section.
-3. **Should deleting a debt/credit/goal with history be supported at all, or only archiving?** Recommendation: archive by default; offer destructive delete only in the owning feature with a strong confirmation.
-4. **Should the transaction detail card allow duplicating a transaction?** Not required. Recommendation: defer.
-5. **Should the transaction form remember the last-used account/category?** Nice UX, but not required. Recommendation: defer until core flows are stable.
-6. **Should the app support a custom app icon/splash?** The requirement mentions icons for accounts/categories, not app branding. Treat as a later polish item.
-7. **Should the app allow editing an account's opening balance after transactions exist via an explicit adjustment?** Recommendation: defer; the current rule prevents confusing historical balances.
+| # | Question | Decision | Source |
+|---|---|---|---|
+| 1 | Should completed savings goals remain editable? | A goal that reached its target accepts withdrawals and returns to Running if it drops below target. "Withdraw everything" closes it; a closed goal accepts no deposits until reopened from its detail card. Its movements stay editable. | MoneyWallet (`complete` flag, withdraw everything) |
+| 2 | Should archived accounts appear in the Accounts tab by default? | No. They are in a collapsed "Archived" section with Restore. | MoneyWallet (archived wallets kept out of the main list) |
+| 3 | Should deleting a debt/credit/goal with history be supported? | Yes, from its detail card only, with a strong confirmation. It deletes the parent and all linked transactions atomically. Archive remains available. | MoneyWallet (`deleteDebt`/`deleteSaving` remove their transactions) |
+| 4 | Should a transaction be duplicable? | No. | MoneyWallet has no duplicate action |
+| 5 | Should the + form remember the last account/category? | It remembers the **last account** (the From account for transfers) in `app_settings.last_account_id`. The category is never remembered. | Owner |
+| 6 | Custom app icon/splash? | Yes. The Lucide `wallet` glyph (the spec's icon set) in white on the primary blue `#1E6FD9`, generated by `scripts/make-icons.mjs`. | Owner (spec: Lucide, "RE-Money") |
+| 7 | Edit the opening balance after transactions exist? | Yes, directly; no adjustment transaction. | Owner |
 
 ### 18.4 Migration considerations if a scaffold already exists
 

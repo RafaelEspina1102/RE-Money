@@ -1,0 +1,254 @@
+import Constants from "expo-constants";
+import * as DocumentPicker from "expo-document-picker";
+import { File, Paths } from "expo-file-system";
+import * as Sharing from "expo-sharing";
+
+import { db, runWrite } from "@/db/client";
+import { findIntegrityViolations } from "@/db/diagnostics";
+import { CURRENT_SCHEMA_VERSION, readSnapshot, serializeDatabase } from "@/db/snapshot";
+import { AppError, validationError } from "@/shared/lib/errors";
+
+import {
+  BACKUP_TABLES,
+  type BackupData,
+  type BackupRow,
+  type BackupTableKey,
+  columnsOf,
+  readAllTables,
+  replaceAllData,
+  TABLE_NAMES,
+} from "../repositories/backupRepository";
+
+/** Versioned JSON backup envelope (architecture §13.6). */
+export const BACKUP_FORMAT_VERSION = 1;
+const APP_ID = "re-money";
+
+export interface BackupEnvelope {
+  app: typeof APP_ID;
+  formatVersion: number;
+  schemaVersion: number;
+  appVersion: string;
+  exportedAt: string;
+  currencyCode: string;
+  data: BackupData;
+}
+
+export interface BackupSummary {
+  exportedAt: string | null;
+  source: "json" | "sqlite";
+  accounts: number;
+  categories: number;
+  transactions: number;
+  debts: number;
+  credits: number;
+  savingsGoals: number;
+  budgets: number;
+}
+
+const appVersion = () => Constants.expoConfig?.version ?? "unknown";
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+
+export function buildBackup(): BackupEnvelope {
+  const data = readAllTables(db);
+  const currency = data.settings.find((row) => row.key === "currency_code")?.value;
+  return {
+    app: APP_ID,
+    formatVersion: BACKUP_FORMAT_VERSION,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    appVersion: appVersion(),
+    exportedAt: new Date().toISOString(),
+    currencyCode: typeof currency === "string" ? currency : "PHP",
+    data,
+  };
+}
+
+async function writeAndShare(name: string, content: string | Uint8Array, mimeType: string): Promise<void> {
+  const file = new File(Paths.cache, name);
+  if (file.exists) file.delete();
+  file.create();
+  file.write(content);
+  if (!(await Sharing.isAvailableAsync())) {
+    throw new AppError("STORAGE", "Sharing isn't available on this device, so the backup can't be saved.");
+  }
+  // The share sheet lets the user save to Files/Drive/etc. Nothing is uploaded by the app.
+  await Sharing.shareAsync(file.uri, { mimeType, dialogTitle: "Save RE-Money backup" });
+}
+
+/** Primary backup: portable, inspectable JSON. Read-only for the database. */
+export async function exportJsonBackup(): Promise<void> {
+  const envelope = buildBackup();
+  await writeAndShare(`re-money-backup-${stamp()}.json`, JSON.stringify(envelope), "application/json");
+}
+
+/** Exact copy of the database file, for advanced users. */
+export async function exportDatabaseFile(): Promise<void> {
+  const bytes = await serializeDatabase();
+  await writeAndShare(`re-money-${stamp()}.db`, bytes, "application/vnd.sqlite3");
+}
+
+// ---------- validation ----------
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function fail(message: string): never {
+  throw validationError(`This backup can't be restored: ${message}`);
+}
+
+function checkRows(key: BackupTableKey, rows: unknown): BackupRow[] {
+  if (!Array.isArray(rows)) fail(`"${key}" is missing.`);
+  const columns = columnsOf(key);
+  const ids = new Set<unknown>();
+  rows.forEach((row, index) => {
+    if (!isObject(row)) fail(`${key} #${index + 1} is not a record.`);
+    for (const column of columns) {
+      const value = row[column.name];
+      if (value === undefined || value === null) {
+        if (column.notNull && !column.hasDefault && !(column.primary && column.dataType === "number")) {
+          fail(`${key} #${index + 1} has no ${column.name}.`);
+        }
+        continue;
+      }
+      const numeric = column.dataType === "number" || column.dataType === "boolean" || column.dataType === "date";
+      if (numeric ? !Number.isSafeInteger(value) : typeof value !== "string") {
+        fail(`${key} #${index + 1} has an invalid ${column.name}.`);
+      }
+    }
+    const id = key === "settings" ? row.key : row.id;
+    if (ids.has(id)) fail(`${key} has a duplicate id ${String(id)}.`);
+    ids.add(id);
+  });
+  return rows as BackupRow[];
+}
+
+function checkReferences(data: BackupData) {
+  const idSet = (rows: BackupRow[]) => new Set(rows.map((row) => row.id));
+  const accounts = idSet(data.accounts);
+  const categories = idSet(data.categories);
+  const debts = idSet(data.debts);
+  const credits = idSet(data.credits);
+  const goals = idSet(data.savingsGoals);
+  const transactions = idSet(data.transactions);
+  const ref = (rows: BackupRow[], column: string, target: Set<unknown>, label: string) => {
+    for (const row of rows) {
+      const value = row[column];
+      if (value !== null && value !== undefined && !target.has(value)) {
+        fail(`${label} ${String(row.id)} points to a missing ${column.replace(/_id$/, "")}.`);
+      }
+    }
+  };
+  ref(data.categories, "parent_id", categories, "category");
+  ref(data.debts, "account_id", accounts, "debt");
+  ref(data.savingsGoals, "account_id", accounts, "savings goal");
+  ref(data.transactions, "category_id", categories, "record");
+  ref(data.transactions, "debt_id", debts, "record");
+  ref(data.transactions, "credit_id", credits, "record");
+  ref(data.transactions, "savings_goal_id", goals, "record");
+  ref(data.transactionEntries, "transaction_id", transactions, "entry");
+  ref(data.transactionEntries, "account_id", accounts, "entry");
+  ref(data.budgets, "category_id", categories, "budget");
+}
+
+/** Validates a parsed backup before anything is written (architecture §13.6). */
+export function validateBackup(input: unknown): BackupEnvelope {
+  if (!isObject(input) || input.app !== APP_ID) fail("it is not a RE-Money backup.");
+  const formatVersion = input.formatVersion;
+  if (!Number.isInteger(formatVersion) || (formatVersion as number) < 1) fail("unknown backup format.");
+  if ((formatVersion as number) > BACKUP_FORMAT_VERSION) fail("it was made by a newer version of RE-Money. Update the app first.");
+  const schemaVersion = Number(input.schemaVersion ?? 0);
+  if (schemaVersion > CURRENT_SCHEMA_VERSION) fail("it was made by a newer version of RE-Money. Update the app first.");
+  if (!isObject(input.data)) fail("it has no data.");
+  const raw = input.data;
+  const data = {} as BackupData;
+  for (const key of Object.keys(BACKUP_TABLES) as BackupTableKey[]) {
+    data[key] = checkRows(key, raw[key] ?? (key === "settings" ? [] : undefined));
+  }
+  checkReferences(data);
+  return {
+    app: APP_ID,
+    formatVersion: formatVersion as number,
+    schemaVersion,
+    appVersion: typeof input.appVersion === "string" ? input.appVersion : "unknown",
+    exportedAt: typeof input.exportedAt === "string" ? input.exportedAt : "",
+    currencyCode: typeof input.currencyCode === "string" ? input.currencyCode : "PHP",
+    data,
+  };
+}
+
+export function summarizeBackup(envelope: BackupEnvelope, source: "json" | "sqlite"): BackupSummary {
+  const { data } = envelope;
+  return {
+    exportedAt: envelope.exportedAt || null,
+    source,
+    accounts: data.accounts.length,
+    categories: data.categories.length,
+    transactions: data.transactions.length,
+    debts: data.debts.length,
+    credits: data.credits.length,
+    savingsGoals: data.savingsGoals.length,
+    budgets: data.budgets.length,
+  };
+}
+
+/** Builds an envelope from an exact `.db` backup so it goes through the same validation. */
+export async function envelopeFromSnapshot(bytes: Uint8Array): Promise<BackupEnvelope> {
+  let snapshot: Awaited<ReturnType<typeof readSnapshot>>;
+  try {
+    snapshot = await readSnapshot(bytes);
+  } catch {
+    fail("the file is not a readable RE-Money database.");
+  }
+  const data = {} as Record<string, unknown>;
+  for (const key of Object.keys(BACKUP_TABLES) as BackupTableKey[]) {
+    data[key] = snapshot.tables[TABLE_NAMES[key] as keyof typeof snapshot.tables] ?? [];
+  }
+  return validateBackup({
+    app: APP_ID,
+    formatVersion: BACKUP_FORMAT_VERSION,
+    schemaVersion: snapshot.schemaVersion,
+    exportedAt: "",
+    data,
+  });
+}
+
+export interface PickedBackup {
+  envelope: BackupEnvelope;
+  summary: BackupSummary;
+  fileName: string;
+}
+
+/** Lets the user choose a `.json` or `.db` backup, then parses and validates it. Writes nothing. */
+export async function pickBackup(): Promise<PickedBackup | null> {
+  const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false, type: "*/*" });
+  if (result.canceled || !result.assets?.[0]) return null;
+  const asset = result.assets[0];
+  const file = new File(asset.uri);
+  const isSqlite = /\.(db|sqlite3?)$/i.test(asset.name) || asset.mimeType?.includes("sqlite");
+  if (isSqlite) {
+    const envelope = await envelopeFromSnapshot(await file.bytes());
+    return { envelope, summary: summarizeBackup(envelope, "sqlite"), fileName: asset.name };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch {
+    fail("the file is not valid JSON or a RE-Money database.");
+  }
+  const envelope = validateBackup(parsed);
+  return { envelope, summary: summarizeBackup(envelope, "json"), fileName: asset.name };
+}
+
+/**
+ * Replaces all local data with the backup in one transaction. If any row is
+ * rejected, or the restored ledger breaks an integrity rule, nothing changes.
+ */
+export async function restoreBackup(envelope: BackupEnvelope): Promise<void> {
+  const clean = validateBackup(envelope);
+  return runWrite((tx) => {
+    replaceAllData(tx, clean.data);
+    const violations = findIntegrityViolations(tx);
+    if (violations.length > 0) {
+      fail(`its records are inconsistent (${violations[0].check}).`);
+    }
+  });
+}

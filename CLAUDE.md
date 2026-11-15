@@ -1,0 +1,74 @@
+@AGENTS.md
+
+# CLAUDE.md — RE-Money
+
+The agent notes above (`AGENTS.md`) are binding. This file adds what Claude needs on top of them: the
+MoneyWallet reference model, and implementation gotchas discovered while building the app.
+
+## Reference app: MoneyWallet
+
+`../moneywallet/` is a GPL-3.0 Java Android expense manager used as the **behavioural reference** for
+Transactions, Categories, Overview, Debts, and Savings. Read it for *how a feature should behave*;
+never copy its code, strings, icons, or layouts (license + product reasons). Key files:
+
+| Concern | MoneyWallet file |
+|---|---|
+| Tables and columns | `app/src/main/java/com/oriondev/moneywallet/storage/database/Schema.java` |
+| Queries, derived totals, delete rules | `.../storage/database/SQLDatabase.java` |
+| System categories | `.../storage/database/SystemCategory.java` |
+| Overview (period cash flow) | `.../background/OverviewDataLoader.java`, `model/OverviewSetting.java` |
+| Debt list behaviour | `.../ui/adapter/recycler/DebtCursorAdapter.java` |
+| Savings list behaviour | `.../ui/adapter/recycler/SavingCursorAdapter.java` |
+| Pay / deposit / withdraw flows | `.../ui/activity/NewEditTransactionActivity.java` |
+
+How MoneyWallet works, in one paragraph: every money movement is a row in one `transactions` table with
+a `direction` (income/expense), a required category, and optional `debt`/`saving` links. Transfers,
+debt events and savings events use hidden **system categories** (`system::transfer`, `system::debt`,
+`system::paid_debt`, `system::deposit`, …). Wallet balance = `start_money + Σ(±money)` over confirmed,
+non-future rows. Debt "progress" = Σ of `paid_debt`/`paid_credit` rows; savings progress =
+`start_money + Σ(deposit − withdraw)`. Categories have one level of parent/child nesting, a
+`show_report` flag, and can't be deleted while in use. Deleting a debt or saving deletes its rows.
+
+RE-Money keeps MoneyWallet's **behaviour** but not its storage model: we use typed transactions + signed
+entries (architecture §10) instead of system categories and a direction flag. Per-feature mapping and
+every deliberate difference lives in `docs/features/*.md` — read the relevant file before changing a
+feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet when they conflict.
+
+## Code map (as built)
+
+- `src/db/schema/*.ts` — Drizzle tables; `index.ts` re-exports. Migrations in `drizzle/` (generated).
+- `src/db/changes.ts` — coalesced "database changed" pub/sub used by `useLiveData`.
+- `src/shared/lib/` — `money.ts` (minor-unit parse/format, largest remainder), `dates.ts`, `errors.ts`.
+- `src/shared/hooks/useLiveData.ts` — re-runs a service read whenever any table changes.
+- `src/features/<feature>/{repositories,services,hooks,components}` — see architecture §11.
+- `src/features/transactions/repositories/ledgerRepository.ts` — the only code that writes
+  `transactions` + `transaction_entries`. Debts, credits and savings services call it inside their own
+  transaction.
+- `src/app/` — routes: `(drawer)/(tabs)/*` (5 tabs), `(drawer)/{debts,savings,settings}`, `(modals)/*`.
+  Every screen/modal route exports `ErrorBoundary` (`src/shared/components/ErrorFallback.tsx`); the root
+  layout exports the app-level one.
+- `src/db/diagnostics.ts` — read-only ledger integrity checks; logged at startup in dev, and enforced
+  inside backup restore.
+- `src/db/snapshot.ts` + `src/features/settings/{repositories/backupRepository,services/backupService}.ts`
+  — JSON / `.db` export, validation, atomic restore.
+- `src/db/migrate.ts` — throws `MigrationError` (from/to version, failed tag, error ID) for the
+  recovery screen in `DatabaseProvider`.
+- `src/shared/hooks/useDiscardGuard.ts` — "Discard changes?" for every form; call `leave()` after save.
+- `scripts/make-icons.mjs` — regenerates the app icon PNGs (Lucide wallet on `#1E6FD9`).
+
+## Gotchas
+
+- **Drizzle's expo-sqlite `db.transaction()` is synchronous.** It runs `BEGIN`, calls your callback, then
+  `COMMIT` immediately. Never pass an `async` callback or `await` inside it — writes would land after
+  the commit and atomicity is lost. Inside a transaction use the sync terminators `.run()`, `.get()`,
+  `.all()`. Repositories are therefore sync functions taking a `DbExecutor`.
+- Wrap every financial write as `withWriteLock(async () => db.transaction((tx) => { ... }))`.
+- Drizzle's `useLiveQuery` only watches the query's base table, so joined/aggregated reads go stale.
+  Use `useLiveData(() => service.read(...), deps)` instead; it re-runs on any table change.
+- Hooks/components must not import `drizzle-orm` or `@/db/client`; `@/db/changes` is allowed for hooks.
+- Lucide icons are referenced by string key (`src/shared/components/AppIcon.tsx`); unknown keys fall back
+  to a default icon, so stored icon names are safe across icon-set changes.
+- `ON DELETE RESTRICT` is enforced row by row in SQLite, not at statement end. Bulk deletes of
+  self-referencing rows (categories) must clear `parent_id` first.
+- Forms close with `leave()` from `useDiscardGuard`, not `router.back()`, or the guard will prompt.
+- Validate after changes: `npx tsc --noEmit`, `npm run lint`, `npx drizzle-kit check`.

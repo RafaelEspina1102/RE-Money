@@ -1,0 +1,158 @@
+import { db, runWrite } from "@/db/client";
+import { todayLocalDate } from "@/shared/lib/dates";
+import { notFoundError, validationError } from "@/shared/lib/errors";
+import { requireName } from "@/shared/lib/validation";
+
+import {
+  accountBalancesAsOf,
+  countAccountEntries,
+} from "../../transactions/repositories/ledgerRepository";
+import {
+  deleteAccountRow,
+  findAccount,
+  insertAccount,
+  isActiveAccountNameTaken,
+  listAccounts,
+  updateAccountRow,
+} from "../repositories/accountRepository";
+
+export interface AccountView {
+  id: number;
+  name: string;
+  icon: string;
+  color: string;
+  openingBalanceMinor: number;
+  balanceMinor: number;
+  archived: boolean;
+}
+
+export interface AccountsList {
+  active: AccountView[];
+  archived: AccountView[];
+}
+
+export function getAccountsList(): AccountsList {
+  const balances = accountBalancesAsOf(db, todayLocalDate());
+  const views = listAccounts(db).map<AccountView>((row) => ({
+    id: row.id,
+    name: row.name,
+    icon: row.icon,
+    color: row.color,
+    openingBalanceMinor: row.openingBalanceMinor,
+    balanceMinor: balances.get(row.id) ?? 0,
+    archived: row.archivedAt !== null,
+  }));
+  return {
+    active: views.filter((view) => !view.archived),
+    archived: views.filter((view) => view.archived),
+  };
+}
+
+export interface AccountOption {
+  id: number;
+  name: string;
+  icon: string;
+  color: string;
+  balanceMinor: number;
+}
+
+/** Active accounts for pickers. Archived accounts are never offered. */
+export function getAccountOptions(): AccountOption[] {
+  return getAccountsList().active.map(({ id, name, icon, color, balanceMinor }) => ({
+    id,
+    name,
+    icon,
+    color,
+    balanceMinor,
+  }));
+}
+
+export interface AccountForm {
+  id: number;
+  name: string;
+  icon: string;
+  color: string;
+  openingBalanceMinor: number;
+  archived: boolean;
+  openedOn: string;
+  hasEntries: boolean;
+}
+
+export function getAccountForm(id: number): AccountForm {
+  const row = findAccount(db, id);
+  if (!row) throw notFoundError("account");
+  const entries = countAccountEntries(db, id);
+  return {
+    id: row.id,
+    name: row.name,
+    icon: row.icon,
+    color: row.color,
+    openingBalanceMinor: row.openingBalanceMinor,
+    archived: row.archivedAt !== null,
+    openedOn: row.openedOn,
+    hasEntries: entries > 0,
+  };
+}
+
+export interface AccountInput {
+  name: string;
+  icon: string;
+  color: string;
+  openingBalanceMinor: number;
+}
+
+function validate(input: AccountInput): AccountInput {
+  if (!Number.isSafeInteger(input.openingBalanceMinor)) {
+    throw validationError("Initial amount is not valid.", "amount");
+  }
+  return { ...input, name: requireName(input.name, "Account name") };
+}
+
+export async function createAccount(input: AccountInput): Promise<number> {
+  const clean = validate(input);
+  return runWrite((tx) => {
+    if (isActiveAccountNameTaken(tx, clean.name)) {
+      throw validationError("An account with this name already exists.", "name");
+    }
+    return insertAccount(tx, { ...clean, openedOn: todayLocalDate() });
+  });
+}
+
+export async function updateAccount(id: number, input: AccountInput): Promise<void> {
+  const clean = validate(input);
+  return runWrite((tx) => {
+    const row = findAccount(tx, id);
+    if (!row) throw notFoundError("account");
+    if (isActiveAccountNameTaken(tx, clean.name, id)) {
+      throw validationError("An account with this name already exists.", "name");
+    }
+    // Owner decision (2026-11-15): the starting balance stays editable after transactions
+    // exist. Balances are derived, so every month from `opened_on` re-derives automatically.
+    updateAccountRow(tx, id, clean);
+  });
+}
+
+/** Hard-deletes an unused account; archives one that has history. */
+export async function deleteOrArchiveAccount(id: number): Promise<"deleted" | "archived"> {
+  return runWrite((tx) => {
+    const row = findAccount(tx, id);
+    if (!row) throw notFoundError("account");
+    if (countAccountEntries(tx, id) === 0) {
+      deleteAccountRow(tx, id);
+      return "deleted" as const;
+    }
+    updateAccountRow(tx, id, { archivedAt: Date.now() });
+    return "archived" as const;
+  });
+}
+
+export async function restoreAccount(id: number): Promise<void> {
+  return runWrite((tx) => {
+    const row = findAccount(tx, id);
+    if (!row) throw notFoundError("account");
+    if (isActiveAccountNameTaken(tx, row.name, id)) {
+      throw validationError("Another active account already uses this name. Rename it first.");
+    }
+    updateAccountRow(tx, id, { archivedAt: null });
+  });
+}
