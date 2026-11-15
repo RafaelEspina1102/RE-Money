@@ -71,4 +71,7 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
 - `ON DELETE RESTRICT` is enforced row by row in SQLite, not at statement end. Bulk deletes of
   self-referencing rows (categories) must clear `parent_id` first.
 - Forms close with `leave()` from `useDiscardGuard`, not `router.back()`, or the guard will prompt.
+- Expo Router's vendored `usePreventRemove` passes `{ data, repeat }`. To leave after the user confirms,
+  call `repeat()`. Re-dispatching `data.action` (the upstream React Navigation pattern) is blocked by the
+  still-active guard and loops the prompt forever.
 - Validate after changes: `npx tsc --noEmit`, `npm run lint`, `npx drizzle-kit check`.
