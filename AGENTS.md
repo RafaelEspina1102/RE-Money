@@ -47,4 +47,4 @@
 - Do not create or hand-edit `ios/` or `android/`; they are generated (CNG). Configure native behavior in `app.json` and config plugins.
 - Add feature dependencies only when needed, via `npx expo install`. Installed for features: `react-native-svg` (charts are hand-drawn), `@react-native-community/datetimepicker`, `@react-navigation/drawer`, `lucide-react-native`, `expo-file-system`, `expo-sharing`, `expo-document-picker` (backup). No chart, state, form, or test libraries.
 - `npm run reset-project` is stale (`scripts/reset-project.js` was removed); do not run it.
-- `app.json` has `android.allowBackup: false` (ADR-016) but still no `android.package`; add one before a native build.
+- `app.json`: `android.package` is `com.rafael.remoney` (permanent — changing it makes a different app and loses on-device data), `versionCode` must increase on every installed build, `allowBackup: false` (ADR-016).
