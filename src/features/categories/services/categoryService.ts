@@ -16,6 +16,7 @@ import {
   listCategories,
   updateCategoryRow,
 } from "../repositories/categoryRepository";
+import { captureToTrash, snapshotRows } from "../../trash/services/trashService";
 
 export interface CategoryView {
   id: number;
@@ -211,9 +212,19 @@ export async function deleteOrArchiveCategory(id: number): Promise<"deleted" | "
     const used =
       countCategoryUsage(tx, id) + countBudgets(tx, id) + countChildren(tx, id) + countRecurrencesUsingCategory(tx, id) > 0;
     if (!used) {
+      captureToTrash(
+        tx,
+        { kind: "category", title: `${row.kind === "income" ? "Income" : "Expense"} category · ${row.name}` },
+        { rows: { categories: snapshotRows(tx, "categories", [id]) } },
+      );
       deleteCategoryRow(tx, id);
       return "deleted" as const;
     }
+    captureToTrash(
+      tx,
+      { kind: "archive", title: `Category archived · ${row.name}`, hidden: true },
+      { rows: {}, updates: [{ table: "categories", ids: [id], set: { archived_at: null } }] },
+    );
     updateCategoryRow(tx, id, { archivedAt: Date.now() });
     return "archived" as const;
   });

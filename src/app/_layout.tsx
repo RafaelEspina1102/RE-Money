@@ -4,7 +4,9 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { DatabaseProvider } from "@/providers/DatabaseProvider";
 import { PeriodProvider } from "@/providers/PeriodProvider";
+import { UndoBar } from "@/features/trash/components/UndoBar";
 import { RecurrenceRunner } from "@/providers/RecurrenceRunner";
+import { TrashPurger } from "@/providers/TrashPurger";
 import { SettingsProvider } from "@/providers/SettingsProvider";
 import { useAppTheme } from "@/shared/theme/theme";
 
@@ -78,7 +80,9 @@ export default function RootLayout() {
         <SettingsProvider>
           <PeriodProvider>
             <RecurrenceRunner />
+            <TrashPurger />
             <RootStack />
+            <UndoBar />
           </PeriodProvider>
         </SettingsProvider>
       </DatabaseProvider>

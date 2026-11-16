@@ -75,16 +75,23 @@ export function DebtDetailCard({ id }: { id: number }) {
         <Text style={{ color: colors.text, fontWeight: "700" }}>{data.settled ? "Settled" : "Left to settle"}</Text>
         <MoneyText minor={data.outstandingMinor} style={styles.amount} />
       </View>
+      {data.overpaidMinor > 0 ? (
+        <View style={styles.line}>
+          <Text style={{ color: colors.textMuted }}>{borrowed ? "Paid more than borrowed" : "Received more than lent"}</Text>
+          <MoneyText minor={data.overpaidMinor} style={styles.amount} />
+        </View>
+      ) : null}
       {data.dueDate ? (
         <Muted style={data.overdue ? { color: colors.expense } : undefined}>
-          {data.overdue ? "Overdue since" : "Expiration"} {formatLocalDate(data.dueDate, currency.locale)}
+          {data.overdue ? "Past deadline since" : "Deadline"} {formatLocalDate(data.dueDate, currency.locale)}
         </Muted>
       ) : null}
       {data.accountName ? <Muted>Linked account: {data.accountName}</Muted> : null}
       {data.note ? <Muted>{data.note}</Muted> : null}
-      {!data.settled && !data.archived ? (
+      {/* Still available once settled: paying/collecting more is allowed (e.g. interest). */}
+      {!data.archived ? (
         <Button
-          label={borrowed ? "Pay" : "Collect"}
+          label={data.settled ? (borrowed ? "Pay extra" : "Collect extra") : borrowed ? "Pay" : "Collect"}
           variant="secondary"
           onPress={() => router.push({ pathname: "/payment", params: { kind: "debt", id: String(id) } })}
         />

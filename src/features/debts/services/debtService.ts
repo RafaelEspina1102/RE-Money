@@ -1,6 +1,7 @@
 import { db, runWrite } from "@/db/client";
 import type { DebtDirection, TransactionType } from "@/db/schema";
 import { todayLocalDate } from "@/shared/lib/dates";
+import { compareObligations } from "@/shared/lib/obligations";
 import { invalidStateError, notFoundError, validationError } from "@/shared/lib/errors";
 import { cleanNote, optionalLocalDate, requireName, requirePositiveAmount } from "@/shared/lib/validation";
 
@@ -31,6 +32,7 @@ import {
   listDebtRows,
   updateDebtRow,
 } from "../repositories/debtRepository";
+import { captureToTrash, snapshotRows, snapshotTransactions } from "../../trash/services/trashService";
 
 const FUNDING_TYPE: Record<DebtDirection, TransactionType> = {
   borrowed: "debt_borrow",
@@ -49,6 +51,8 @@ export interface DebtView {
   principalMinor: number;
   paidMinor: number;
   outstandingMinor: number;
+  /** Paid/collected beyond the amount (e.g. interest or a tip). Owner decision 2026-11-16: allowed. */
+  overpaidMinor: number;
   settled: boolean;
   startDate: string;
   dueDate: string | null;
@@ -67,6 +71,7 @@ function toView(row: DebtRow, paidMinor: number, today: string): DebtView {
     principalMinor: row.principalMinor,
     paidMinor,
     outstandingMinor,
+    overpaidMinor: Math.max(paidMinor - row.principalMinor, 0),
     settled: outstandingMinor === 0,
     startDate: row.startDate,
     dueDate: row.dueDate,
@@ -93,8 +98,7 @@ export function getDebtsList(): DebtsList {
   const today = todayLocalDate();
   const views = listDebtRows(db).map((row) => toView(row, paid.get(row.id) ?? 0, today));
   const active = views.filter((view) => !view.archived);
-  // Unsettled first (MoneyWallet shows open debts before settled ones).
-  active.sort((a, b) => Number(a.settled) - Number(b.settled));
+  active.sort(compareObligations);
   return {
     payableMinor: active
       .filter((view) => view.direction === "borrowed")
@@ -103,7 +107,7 @@ export function getDebtsList(): DebtsList {
       .filter((view) => view.direction === "lent")
       .reduce((sum, view) => sum + view.outstandingMinor, 0),
     active,
-    archived: views.filter((view) => view.archived),
+    archived: views.filter((view) => view.archived).sort(compareObligations),
   };
 }
 
@@ -185,7 +189,7 @@ function cleanInput(input: DebtInput) {
   const dates = dateFields(input.occurredAt);
   const dueDate = optionalLocalDate(input.dueDate);
   if (dueDate !== null && dueDate < dates.localDate) {
-    throw validationError("The expiration date can't be before the debt date.", "dueDate");
+    throw validationError("The deadline can't be before the debt date.", "dueDate");
   }
   return {
     direction: input.direction,
@@ -271,10 +275,7 @@ export async function updateDebt(id: number, input: DebtInput): Promise<void> {
     if (clean.direction !== row.direction) {
       throw invalidStateError("Borrowing/lending can't change after creation. Create a new debt instead.");
     }
-    const paid = paidFor(tx, row);
-    if (clean.principalMinor < paid) {
-      throw validationError("The amount can't be less than what was already paid.", "amount");
-    }
+    // Paying more than the amount is allowed, so the amount may also be edited below what was paid.
     updateDebtRow(tx, id, {
       name: clean.name,
       icon: clean.icon,
@@ -301,17 +302,16 @@ export async function updateDebt(id: number, input: DebtInput): Promise<void> {
   });
 }
 
-/** Pay (borrowed) or collect (lent). Partial payments allowed; overpaying is not. */
+/**
+ * Pay (borrowed) or collect (lent). Partial payments are allowed, and so is
+ * paying/collecting more than what's left (owner decision 2026-11-16), e.g. interest.
+ * Like every debt movement, it is not income or expense.
+ */
 export async function recordDebtPayment(debtId: number, input: MovementInput): Promise<number> {
   return runWrite((tx) => {
     const debt = findDebt(tx, debtId);
     if (!debt) throw notFoundError("debt");
     const movement = validateMovement(tx, input);
-    const outstanding = debt.principalMinor - paidFor(tx, debt);
-    if (outstanding <= 0) throw invalidStateError("This debt is already settled.");
-    if (movement.amountMinor > outstanding) {
-      throw validationError("The amount is more than what is left to settle.", "amount");
-    }
     const signed = debt.direction === "borrowed" ? -movement.amountMinor : movement.amountMinor;
     return insertLedgerTransaction(
       tx,
@@ -329,7 +329,7 @@ export async function recordDebtPayment(debtId: number, input: MovementInput): P
   });
 }
 
-/** Edits one repayment/collection; the new amount may not overpay the debt. */
+/** Edits one repayment/collection. Any positive amount is allowed. */
 export async function updateDebtPayment(transactionId: number, input: MovementInput): Promise<void> {
   return runWrite((tx) => {
     const row = findTransaction(tx, transactionId);
@@ -340,10 +340,6 @@ export async function updateDebtPayment(transactionId: number, input: MovementIn
     const debt = findDebt(tx, row.debtId);
     if (!debt) throw notFoundError("debt");
     const movement = validateMovementEdit(tx, transactionId, input);
-    const room = debt.principalMinor - (paidFor(tx, debt) - row.amountMinor);
-    if (movement.amountMinor > room) {
-      throw validationError("The amount is more than what is left to settle.", "amount");
-    }
     const signed = debt.direction === "borrowed" ? -movement.amountMinor : movement.amountMinor;
     replaceLedgerTransaction(
       tx,
@@ -369,6 +365,17 @@ export async function deleteDebtPayment(transactionId: number): Promise<void> {
     if (row.type !== "debt_repay" && row.type !== "debt_collect") {
       throw invalidStateError("The original amount is changed by editing the debt.");
     }
+    const debt = findDebt(tx, row.debtId);
+    captureToTrash(
+      tx,
+      {
+        kind: "debt_payment",
+        title: `${row.type === "debt_repay" ? "Repayment" : "Collection"} · ${debt?.name ?? "Debt"}`,
+        subtitle: row.localDate,
+        amountMinor: row.amountMinor,
+      },
+      { rows: snapshotTransactions(tx, [transactionId]) },
+    );
     deleteLedgerTransaction(tx, transactionId);
   });
 }
@@ -383,7 +390,19 @@ export async function setDebtArchived(id: number, archived: boolean): Promise<vo
 /** Owner-only destructive delete: the debt and all linked transactions, atomically. */
 export async function deleteDebtWithHistory(id: number): Promise<void> {
   return runWrite((tx) => {
-    if (!findDebt(tx, id)) throw notFoundError("debt");
+    const debt = findDebt(tx, id);
+    if (!debt) throw notFoundError("debt");
+    const linkedIds = findLinkedTransactions(tx, { debtId: id }).map((t) => t.id);
+    captureToTrash(
+      tx,
+      {
+        kind: "debt",
+        title: `Debt · ${debt.name}`,
+        subtitle: `${debt.direction === "borrowed" ? "Borrowed" : "Lent"} · ${linkedIds.length} record(s)`,
+        amountMinor: debt.principalMinor,
+      },
+      { rows: { debts: snapshotRows(tx, "debts", [id]), ...snapshotTransactions(tx, linkedIds) } },
+    );
     deleteLedgerTransactionsWhere(tx, { debtId: id });
     deleteDebtRow(tx, id);
   });

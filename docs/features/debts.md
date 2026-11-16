@@ -30,11 +30,12 @@ liability. Keep the RE-Money names in code and UI.
 | Fields | Name, amount, date, optional due date, optional account, note, icon. | Yes (no place/people). |
 | Creation with account | Inserts `debt_borrow` (+A) or `debt_lend` (−A) in the same SQLite transaction. Shows in Records and moves the account. Not income/expense. | Yes (master transaction). |
 | Creation without account | Only the debt row; no cash moves. | Yes. |
-| Edit amount | Updates principal and the funding transaction together; blocked below the amount already paid. | Yes (sync), plus the guard. |
-| Pay / Collect | Floating card: amount (≤ outstanding), account, date/time, note → `debt_repay` / `debt_collect`. Partial payments allowed. | Yes. Overpay is blocked. |
-| Outstanding | `principal − Σ payments`, derived. Progress bar = paid / principal. "Settled" when 0. | Yes. |
-| Due date | Row shows "Due <date>" or "Overdue since <date>" when past and not settled. | Yes. |
+| Edit amount | Updates principal and the funding transaction together. May go below what was already paid (that becomes an overpayment). | Yes (sync). |
+| Pay / Collect | Floating card: amount, account, date/time, note → `debt_repay` / `debt_collect`. Partial payments allowed, and paying/collecting **more** than what's left is allowed (owner decision 2026-11-16, e.g. interest); the extra is shown as "paid/received more than the amount" and is not income/expense. Pay/Collect stays available after settling ("Pay extra"). | Yes (MoneyWallet doesn't cap either). |
+| Outstanding | `max(principal − Σ payments, 0)`, derived; extra = `max(Σ payments − principal, 0)`. Progress bar = paid / principal. "Settled" when 0. | Yes. |
+| Deadline | Called **Deadline** in the forms (was "expiration"). Row shows "Deadline <date>", or "Past deadline since <date>" when past and not settled. | Yes (renamed). |
 | Header | Totals to pay (borrowed outstanding) and to receive (lent outstanding). | Yes. |
+| Order | Open debts first; then the **nearest deadline** (overdue first, no deadline last); then the **lowest amount left**; then name. Settled at the bottom. Credits use the same order. | Owner decision 2026-11-16. |
 | Archive | Hides from the active list into an "Archived" section; history stays. | Yes. |
 | Delete | From the debt detail only; deletes the debt and every linked transaction atomically, restoring account balances. Records cannot delete them. | Yes, owner-only. |
 | Detail | Debt detail card lists payments. Tap one to **edit** it (amount, account, date, note; still can't overpay) or use the trash icon to delete it. Tapping the original borrowing/lending opens the debt's own edit form. | Yes (MoneyWallet edits debt rows in its transaction editor). |
@@ -43,7 +44,8 @@ liability. Keep the RE-Money names in code and UI.
 
 Not in MoneyWallet. A credit has name, amount owed, optional due date, note. Creating it moves no cash.
 **Pay** uses the same payment card → `credit_payment` (−A). Outstanding = owed − Σ payments; same
-progress bar, archive, detail and delete-with-history rules as debts.
+progress bar, deadline, order, archive, detail and delete-with-history rules as debts. Unlike debts,
+credit payments still **cannot exceed** what's left (overpaying was only requested for debts).
 
 ## Code
 

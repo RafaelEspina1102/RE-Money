@@ -35,6 +35,7 @@ import {
   type SavingsGoalRow,
   updateGoalRow,
 } from "../repositories/savingsRepository";
+import { captureToTrash, snapshotRows, snapshotTransactions } from "../../trash/services/trashService";
 
 export interface GoalView {
   id: number;
@@ -361,13 +362,31 @@ export async function deleteSavingsMovement(transactionId: number): Promise<void
     if (row.type === "savings_deposit" && progressOf(tx, row.savingsGoalId) - row.amountMinor < 0) {
       throw invalidStateError("Deleting this deposit would leave the goal below zero. Delete a withdrawal first.");
     }
+    const goal = findGoal(tx, row.savingsGoalId);
+    captureToTrash(
+      tx,
+      {
+        kind: "savings_movement",
+        title: `${row.type === "savings_deposit" ? "Deposit" : "Withdrawal"} · ${goal?.name ?? "Savings"}`,
+        subtitle: row.localDate,
+        amountMinor: row.amountMinor,
+      },
+      { rows: snapshotTransactions(tx, [transactionId]) },
+    );
     deleteLedgerTransaction(tx, transactionId);
   });
 }
 
 export async function deleteSavingsGoalWithHistory(id: number): Promise<void> {
   return runWrite((tx) => {
-    if (!findGoal(tx, id)) throw notFoundError("savings goal");
+    const goal = findGoal(tx, id);
+    if (!goal) throw notFoundError("savings goal");
+    const linkedIds = findLinkedTransactions(tx, { savingsGoalId: id }).map((t) => t.id);
+    captureToTrash(
+      tx,
+      { kind: "savings_goal", title: `Savings goal · ${goal.name}`, subtitle: `${linkedIds.length} movement(s)`, amountMinor: goal.targetMinor },
+      { rows: { savingsGoals: snapshotRows(tx, "savingsGoals", [id]), ...snapshotTransactions(tx, linkedIds) } },
+    );
     deleteLedgerTransactionsWhere(tx, { savingsGoalId: id });
     deleteGoalRow(tx, id);
   });

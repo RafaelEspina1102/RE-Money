@@ -20,7 +20,8 @@ export function wipeRecordsKeepSetup(ex: DbExecutor): void {
   ex.run(sql`DELETE FROM savings_goals`);
   ex.run(sql`UPDATE accounts SET opening_balance_minor = 0, updated_at = ${Date.now()}`);
   ex.run(sql`DELETE FROM app_settings WHERE key = 'last_account_id'`);
-  ex.run(sql`DELETE FROM sqlite_sequence WHERE name IN ('transactions','transaction_entries','budgets','debts','credits','savings_goals')`);
+  // IDs are NOT restarted here: Undo puts the erased rows back with their old IDs,
+  // so new records created after the reset must not reuse them.
 }
 
 /** Erases all data and settings, leaving the database as on a fresh install. Must run inside `runWrite`. */
@@ -28,6 +29,8 @@ export function wipeEverything(ex: DbExecutor): void {
   wipeRecordsKeepSetup(ex);
   ex.run(sql`DELETE FROM recurrences`);
   ex.run(sql`DELETE FROM exchange_rates`);
+  // Reset everything is not undoable (owner decision), so the bin is emptied too.
+  ex.run(sql`DELETE FROM trash`);
   // parent_id is ON DELETE RESTRICT (checked row by row), so detach subcategories first.
   ex.run(sql`UPDATE categories SET parent_id = NULL`);
   ex.run(sql`DELETE FROM categories`);

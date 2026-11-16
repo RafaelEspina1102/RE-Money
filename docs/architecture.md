@@ -18,7 +18,7 @@ RE-Money is an offline-first Android budgeting application. It tracks accounts, 
 
 This document was written when the repository was greenfield. The Expo scaffold, the full Drizzle schema, generated migrations, and a first implementation of every tab and sidebar screen now exist under `src/`. Route paths written as `app/` in this document live in `src/app/`.
 
-**Behaviour reference.** Transactions, Categories, Overview (Analysis), Debts, and Savings follow the behaviour of the open-source MoneyWallet app (`../moneywallet`). The per-feature mapping, including every deliberate difference, is in [`docs/features/`](./features/): [transactions](./features/transactions.md), [categories](./features/categories.md), [overview](./features/overview.md), [debts](./features/debts.md), [savings](./features/savings.md), [recurrences](./features/recurrences.md). Where those files and this document disagree on behaviour, the feature file is newer; the ledger rules in §10 and §12 still bind both.
+**Behaviour reference.** Transactions, Categories, Overview (Analysis), Debts, and Savings follow the behaviour of the open-source MoneyWallet app (`../moneywallet`). The per-feature mapping, including every deliberate difference, is in [`docs/features/`](./features/): [transactions](./features/transactions.md), [categories](./features/categories.md), [overview](./features/overview.md), [debts](./features/debts.md), [savings](./features/savings.md), [recurrences](./features/recurrences.md), [recently deleted](./features/recently-deleted.md). Where those files and this document disagree on behaviour, the feature file is newer; the ledger rules in §10 and §12 still bind both.
 
 The requirements document contains a meta-request for a prompt that would generate this architecture. That is not an application feature and is outside the scope of this document.
 
@@ -1308,7 +1308,7 @@ Effects: with an account, the account balance decreases by `A` and a linked reco
 
 #### 10.5.6 Debt repayment
 
-1. Validate the debt is borrowed, the payment is positive, the account is active, and `payment <= outstanding`.
+1. Validate the debt is borrowed, the payment is positive, and the account is active. Paying more than the outstanding amount is allowed (owner decision 2026-11-16).
 2. Insert one `transactions` row with `type = 'debt_repay'`, `debt_id`, `amount_minor = payment`.
 3. Insert one entry: chosen account `-payment`.
 4. Commit.
@@ -1317,7 +1317,7 @@ Effects: account balance decreases; payable decreases; cash-flow outflow; record
 
 #### 10.5.7 Debt collection
 
-1. Validate the debt is lent, the collection is positive, the account is active, and `collection <= outstanding`.
+1. Validate the debt is lent, the collection is positive, and the account is active. Collecting more than the outstanding amount is allowed (owner decision 2026-11-16).
 2. Insert one `transactions` row with `type = 'debt_collect'`, `debt_id`, `amount_minor = collection`.
 3. Insert one entry: chosen account `+collection`.
 4. Commit.
@@ -1418,7 +1418,7 @@ lent_outstanding(debt) =
     WHERE type = 'debt_collect' AND debt_id = :debt
 ```
 
-Outstanding is clamped at zero by validation, which forbids overpayment. If the funding transaction exists, its amount equals the principal by service invariant. If no funding transaction exists, the principal still drives the calculation.
+Outstanding is shown as `max(…, 0)`; anything paid beyond the principal is shown separately as an overpayment (allowed for debts since 2026-11-16, not for credits). If the funding transaction exists, its amount equals the principal by service invariant. If no funding transaction exists, the principal still drives the calculation.
 
 #### 10.6.6 Credit outstanding
 
@@ -1583,7 +1583,7 @@ These invariants must hold after every committed operation. They are enforced by
 3. Every `debt_borrow`, `debt_lend`, `debt_repay`, and `debt_collect` has the correct debt ID and direction.
 4. Every `credit_payment` has a credit ID.
 5. Every `savings_deposit` and `savings_withdraw` has a savings goal ID.
-6. A debt payment/collection never exceeds the outstanding amount.
+6. ~~A debt payment/collection never exceeds the outstanding amount.~~ Superseded 2026-11-16: debts may be overpaid.
 7. A credit payment never exceeds the outstanding amount.
 8. A savings withdrawal never exceeds progress.
 9. A transfer's source and destination are different active accounts.
@@ -1773,7 +1773,7 @@ The copy flow:
 | Services | `createDebt`, `updateDebt`, `recordDebtPayment`, `archiveDebt`, `deleteDebtWithHistory`, `getDebtOutstanding`. |
 | Repositories | `debtRepository`, shared ledger/transaction repository for funding and payment transactions. |
 | Tables | `debts`, `transactions`, `transaction_entries`, `accounts`. |
-| Business rules | Direction required; name and amount required; amount positive; optional account creates a funding transaction; no account means no funding transaction; repayments only for borrowed debts; collections only for lent debts; payment amount cannot exceed outstanding; partial payments allowed; linked transactions are blocked from Records; deleting a debt with history is destructive and owner-only; reduce principal below already-paid amount is blocked. |
+| Business rules | Direction required; name and amount required; amount positive; optional account creates a funding transaction; no account means no funding transaction; repayments only for borrowed debts; collections only for lent debts; payment amount may exceed outstanding (owner decision 2026-11-16); partial payments allowed; linked transactions are blocked from Records; deleting a debt with history is destructive and owner-only; principal may be edited below the amount already paid (shown as overpaid). |
 | Dependencies | Accounts, transactions (ledger), records (display). |
 
 The Debt tab header shows total borrowed outstanding (payable) and total lent outstanding (receivable). Each debt row shows name, original amount, remaining amount, a progress bar, optional due date ("Due"/"Overdue"), and a Pay/Collect button; archived debts are listed in a separate section, as in MoneyWallet. See [`features/debts.md`](./features/debts.md).
@@ -2106,7 +2106,7 @@ Before a destructive migration, the release checklist recommends testing the mig
 | `ValidationError` | Input violates a field or cross-field rule. | Specific, actionable field message. |
 | `NotFoundError` | A transaction, account, category, debt, credit, or goal no longer exists. | "This record no longer exists. Refresh the screen." |
 | `ConflictError` | Duplicate active name, duplicate budget, or unique constraint. | "An item with this name already exists." |
-| `InvalidStateError` | Editing/deleting a linked record from Records, overpaying a debt, withdrawing more than saved, deleting a referenced category, etc. | Explains the allowed action and, where relevant, links to the owning feature. |
+| `InvalidStateError` | Editing/deleting a linked record from Records, overpaying a credit, withdrawing more than saved, deleting a referenced category, etc. | Explains the allowed action and, where relevant, links to the owning feature. |
 | `ForeignKeyError` | A delete would orphan history despite validation. | "This item is used by existing records and cannot be deleted." |
 | `StorageError` | SQLite open/read/write failure, disk full, corruption. | "The local database could not be read/written. Try again or restore a backup." |
 | `MigrationError` | A migration fails at startup. | Recovery screen with retry and export guidance. |
@@ -2229,7 +2229,7 @@ Required scenarios:
 | Categories | Create income/expense; duplicate active name rejected; kind immutable; archive with transactions; delete restricted. |
 | Income/expense | Create; edit amount/date/account/category; delete; balance and monthly summary update; period recomputed on date edit. |
 | Transfers | Create; two entries; sum zero; source/dest balances; same-account rejected; no income/expense effect. |
-| Debt | Create borrowed/lent with and without account; outstanding; partial repayment/collection; overpayment rejected; wrong direction rejected; linked transaction created; delete-with-history restores balances. |
+| Debt | Create borrowed/lent with and without account; outstanding; partial repayment/collection; overpayment allowed and shown; wrong direction rejected; linked transaction created; delete-with-history restores balances. |
 | Credit | Create; outstanding; partial payment; overpayment rejected; payment transaction linked; delete-with-history restores balances. |
 | Savings | Create with zero initial; create with initial and account; deposit; withdrawal; over-withdrawal rejected; progress; completion at target; withdrawal reopens; delete-with-history restores balances. |
 | Budgets | Set/update limit; unique conflict; spent derived; copy from past month; merge/overwrite; no carryover. |
@@ -2381,7 +2381,7 @@ The milestones are ordered so that financial foundations are correct before adva
 | Files/folders | `src/features/debts/**`, `src/features/credits/**`, `app/(drawer)/debt/**`, `app/(modals)/debt.tsx`, `payment.tsx`, `credit.tsx`, shared `PaymentForm`. |
 | Dependencies | Milestone 3 (ledger and records). |
 | Expected output | Account-funded debt creation appears in records and changes the account; outstanding is derived; payments/collections update it; credits are liabilities with payments; linked records cannot be deleted from Records. |
-| Acceptance criteria | All linked writes atomic; overpayment blocked; direction rules enforced; delete-with-history is owner-only and restores balances; no income/expense inflation. |
+| Acceptance criteria | All linked writes atomic; credit overpayment blocked (debt overpayment allowed since 2026-11-16); direction rules enforced; delete-with-history is owner-only and restores balances; no income/expense inflation. |
 | Tests | Unit: outstanding, payment limits, direction rules. Integration: with/without account, partial payments, overpayment, linked deletion, atomicity. |
 
 ### Milestone 7 — Savings
@@ -2584,7 +2584,7 @@ These are no longer open:
 | A-04 | Savings progress is not part of Total Balance. | Show it separately in Savings. A future "net worth" card can combine accounts + savings − payables + receivables. |
 | A-05 | ~~Account opening balance is editable only before the first transaction.~~ **Superseded 2026-11-15:** the owner wants it editable at any time. | Implemented: the service allows the edit; derived balances update everywhere. |
 | A-06 | Credit card purchases are not captured; credit is an existing owed balance. | Keep v1 simple. Add purchase capture only with a clear product decision. |
-| A-07 | Partial debt/credit payments are allowed; overpayment is blocked. | Implement partial payments; block overpayment with a clear message. |
+| A-07 | Partial debt/credit payments are allowed. Credit overpayment is blocked; **debt overpayment is allowed** (owner decision 2026-11-16, e.g. interest). | Implemented. |
 | A-08 | Budget "Total spent" means spending in budgeted categories. Unbudgeted categories have their own subtotal. | Show both clearly so the user is not misled. |
 | A-09 | Accounts/Categories header totals are all-time. | Keep all-time because those tabs have no month selector. |
 | A-10 | Budget copy merges into the target month and asks before overwriting existing limits. | Implement merge + confirmation; never silently overwrite. |

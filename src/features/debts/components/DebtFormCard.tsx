@@ -15,7 +15,7 @@ import { isDirty, useDiscardGuard } from "@/shared/hooks/useDiscardGuard";
 
 /**
  * Add/edit debt (product spec §7): Borrowing | Lending, name, amount, date,
- * expiration, optional account (moves money and shows in Records), notes.
+ * deadline, optional account (moves money and shows in Records), notes.
  */
 export function DebtFormCard({ initial, accounts }: { initial: DebtForm | null; accounts: AccountChoice[] }) {
   const toInput = useMinorToInput();
@@ -83,7 +83,7 @@ export function DebtFormCard({ initial, accounts }: { initial: DebtForm | null; 
       <AmountInput label="Amount" value={amount} onChange={setAmount} />
       {initial && initial.paidMinor > 0 ? <Muted>Already settled: the amount can&apos;t go below that.</Muted> : null}
       <DateTimeField label="Date" value={occurredAt} onChange={setOccurredAt} />
-      <DateField label="Expiration date (optional)" value={dueDate} onChange={setDueDate} optional />
+      <DateField label="Deadline (optional)" value={dueDate} onChange={setDueDate} optional />
       {initial ? (
         <Muted>
           {initial.accountId

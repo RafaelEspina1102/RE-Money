@@ -11,6 +11,7 @@ import {
   listBudgetsForPeriod,
   upsertBudget,
 } from "../repositories/budgetRepository";
+import { captureToTrash, snapshotRows } from "../../trash/services/trashService";
 
 export interface BudgetLine {
   categoryId: number;
@@ -103,7 +104,17 @@ export async function setBudget(categoryId: number, period: string, limitMinor: 
 }
 
 export async function removeBudget(categoryId: number, period: string): Promise<void> {
-  return runWrite((tx) => deleteBudgetRow(tx, categoryId, period));
+  return runWrite((tx) => {
+    const budget = findBudget(tx, categoryId, period);
+    if (!budget) return;
+    const category = findCategory(tx, categoryId);
+    captureToTrash(
+      tx,
+      { kind: "budget", title: `Budget · ${category?.name ?? "Category"}`, subtitle: period, amountMinor: budget.limitMinor },
+      { rows: { budgets: snapshotRows(tx, "budgets", [budget.id]) } },
+    );
+    deleteBudgetRow(tx, categoryId, period);
+  });
 }
 
 export interface BudgetPeriodOption {

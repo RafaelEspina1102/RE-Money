@@ -31,10 +31,14 @@ export function DebtPaymentCard({
   return (
     <MovementForm
       title={edit ? `Edit ${borrowed ? "repayment" : "collection"} · ${data.name}` : borrowed ? `Pay ${data.name}` : `Collect from ${data.name}`}
-      intro={borrowed ? "Repayments reduce what you owe. They are not counted as expenses." : "Collections reduce what you're owed. They are not counted as income."}
+      intro={
+        borrowed
+          ? "Repayments reduce what you owe. You can pay more than what's left (e.g. interest). They are not counted as expenses."
+          : "Collections reduce what you're owed. You can receive more than what's left (e.g. interest). They are not counted as income."
+      }
       accountLabel={borrowed ? "Pay from account" : "Receive into account"}
       accounts={accounts}
-      maxMinor={edit ? data.outstandingMinor + edit.values.amountMinor! : data.outstandingMinor}
+      maxMinor={edit ? undefined : data.outstandingMinor}
       maxLabel="Remaining"
       submitLabel={edit ? "Save" : verb}
       pending={pay.pending || update.pending}

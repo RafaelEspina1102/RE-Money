@@ -10,7 +10,7 @@ import { font, spacing, useAppTheme } from "@/shared/theme/theme";
 
 /**
  * One debt or credit, laid out like MoneyWallet's debt card: amount, progress
- * bar, "left to settle"/"Settled", expiration, and the Pay/Collect action.
+ * bar, "left to settle"/"Settled" (and any extra paid), deadline, and the Pay/Collect action.
  */
 export function ObligationRow({
   icon,
@@ -21,6 +21,7 @@ export function ObligationRow({
   outstandingMinor,
   dueDate,
   overdue,
+  overpaidMinor = 0,
   tone,
   actionLabel,
   onAction,
@@ -34,6 +35,8 @@ export function ObligationRow({
   outstandingMinor: number;
   dueDate: string | null;
   overdue: boolean;
+  /** Paid/collected beyond the amount. */
+  overpaidMinor?: number;
   tone: "income" | "expense";
   actionLabel: string | null;
   onAction: () => void;
@@ -70,9 +73,15 @@ export function ObligationRow({
             {settled ? "Settled" : "Left to settle: "}
             {settled ? null : <MoneyText minor={outstandingMinor} style={{ fontSize: font.small, fontWeight: "700" }} />}
           </Text>
+          {overpaidMinor > 0 ? (
+            <Text style={{ color: colors.textMuted, fontSize: font.small }}>
+              {tone === "expense" ? "Paid " : "Received "}
+              <MoneyText minor={overpaidMinor} style={{ fontSize: font.small, fontWeight: "700" }} /> more than the amount
+            </Text>
+          ) : null}
           {dueDate ? (
             <Text style={{ color: overdue ? colors.expense : colors.textMuted, fontSize: font.small }}>
-              {overdue ? "Overdue since " : settled ? "Expiration " : "Due "}
+              {overdue ? "Past deadline since " : "Deadline "}
               {formatLocalDate(dueDate, currency.locale)}
             </Text>
           ) : null}

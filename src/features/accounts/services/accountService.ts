@@ -16,6 +16,8 @@ import {
   listAccounts,
   updateAccountRow,
 } from "../repositories/accountRepository";
+import { captureToTrash, snapshotRows } from "../../trash/services/trashService";
+import { sql } from "drizzle-orm";
 
 export interface AccountView {
   id: number;
@@ -140,9 +142,28 @@ export async function deleteOrArchiveAccount(id: number): Promise<"deleted" | "a
     if (!row) throw notFoundError("account");
     // Used by a recurrence counts as history: archive so the template keeps its account.
     if (countAccountEntries(tx, id) + countRecurrencesUsingAccount(tx, id) === 0) {
+      // Links that ON DELETE SET NULL would clear are saved so Undo can put them back.
+      const goals = tx.all<{ id: number }>(sql`SELECT id FROM savings_goals WHERE account_id = ${id}`).map((r) => r.id);
+      const debtIds = tx.all<{ id: number }>(sql`SELECT id FROM debts WHERE account_id = ${id}`).map((r) => r.id);
+      captureToTrash(
+        tx,
+        { kind: "account", title: `Account · ${row.name}`, amountMinor: row.openingBalanceMinor },
+        {
+          rows: { accounts: snapshotRows(tx, "accounts", [id]) },
+          updates: [
+            { table: "savings_goals", ids: goals, set: { account_id: id } },
+            { table: "debts", ids: debtIds, set: { account_id: id } },
+          ],
+        },
+      );
       deleteAccountRow(tx, id);
       return "deleted" as const;
     }
+    captureToTrash(
+      tx,
+      { kind: "archive", title: `Account archived · ${row.name}`, hidden: true },
+      { rows: {}, updates: [{ table: "accounts", ids: [id], set: { archived_at: null } }] },
+    );
     updateAccountRow(tx, id, { archivedAt: Date.now() });
     return "archived" as const;
   });

@@ -55,6 +55,8 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
   occurrences are created on app open/foreground. `src/shared/components/EntryForm.tsx` is the shared + screen.
 - `src/features/exchangeRates/**` — rate cache + `rateClient.ts` (the only network code: Frankfurter, then
   ExchangeRate-API for today). `src/shared/lib/currency.ts` — exact BigInt conversion, rates × 10⁸.
+- `src/features/trash/**` + `src/db/tables.ts` — Recently deleted bin: deletes save exact rows to `trash`
+  first; `restoreFromTrash` re-inserts with the same IDs and re-checks integrity. `UndoBar` watches the bin.
 - `src/features/settings/{repositories/resetRepository,services/resetService}.ts` + `(modals)/reset.tsx`
   — Start over: `records` (keep accounts at 0 + categories) or `everything` (fresh install).
 - `src/db/migrate.ts` — throws `MigrationError` (from/to version, failed tag, error ID) for the

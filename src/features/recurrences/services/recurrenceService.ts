@@ -39,6 +39,8 @@ import {
   type RecurrenceRow,
   updateRecurrenceRow,
 } from "../repositories/recurrenceRepository";
+import { captureToTrash, snapshotRows } from "../../trash/services/trashService";
+import { sql } from "drizzle-orm";
 
 /** Safety cap per run so a mistaken "every day since 1990" can't freeze the app. */
 const MAX_OCCURRENCES_PER_RUN = 1000;
@@ -436,7 +438,24 @@ export async function updateRecurrence(id: number, input: RecurrenceInput): Prom
 /** Stops future occurrences. Transactions it already created stay in Records. */
 export async function deleteRecurrence(id: number): Promise<void> {
   return runWrite((tx) => {
-    if (!findRecurrence(tx, id)) throw notFoundError("recurrence");
+    const row = findRecurrence(tx, id);
+    if (!row) throw notFoundError("recurrence");
+    const created = tx.all<{ id: number }>(sql`SELECT id FROM transactions WHERE recurrence_id = ${id}`).map((r) => r.id);
+    const category = row.categoryId !== null ? findCategory(tx, row.categoryId) : undefined;
+    captureToTrash(
+      tx,
+      {
+        kind: "recurrence",
+        title: `Recurrence · ${row.type === "transfer" ? "Transfer" : (category?.name ?? "Category")}`,
+        subtitle: describeRule(ruleOf(row)),
+        amountMinor: row.currencyCode ? null : row.amountMinor,
+      },
+      {
+        rows: { recurrences: snapshotRows(tx, "recurrences", [id]) },
+        // Re-link the transactions it already created.
+        updates: [{ table: "transactions", ids: created, set: { recurrence_id: id } }],
+      },
+    );
     deleteRecurrenceRow(tx, id);
   });
 }

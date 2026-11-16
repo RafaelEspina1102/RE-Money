@@ -8,3 +8,4 @@ export * from "./recurrences";
 export * from "./savings";
 export * from "./settings";
 export * from "./transactions";
+export * from "./trash";

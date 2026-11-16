@@ -60,11 +60,7 @@ const CHECKS: { check: string; query: ReturnType<typeof sql> }[] = [
       (SELECT COUNT(*) FROM transactions t WHERE t.debt_id = d.id AND t.type IN ('debt_borrow','debt_lend')) > 1
       OR EXISTS (SELECT 1 FROM transactions t WHERE t.debt_id = d.id AND t.type IN ('debt_borrow','debt_lend') AND t.amount_minor <> d.principal_minor)`,
   },
-  {
-    check: "debt payments must not exceed the principal",
-    query: sql`SELECT d.id FROM debts d WHERE COALESCE((SELECT SUM(amount_minor) FROM transactions t
-      WHERE t.debt_id = d.id AND t.type IN ('debt_repay','debt_collect')), 0) > d.principal_minor`,
-  },
+  // No debt-overpayment check: debts may be overpaid (owner decision 2026-11-16).
   {
     check: "credit payments must not exceed the amount owed",
     query: sql`SELECT c.id FROM credits c WHERE COALESCE((SELECT SUM(amount_minor) FROM transactions t

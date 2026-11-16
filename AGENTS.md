@@ -4,7 +4,7 @@
 
 - Offline-first Android budgeting app. Expo SDK 58 / React Native 0.88 / React 19.3 / TypeScript / Expo Router / expo-sqlite + Drizzle. Target Android 13. No backend, API, auth, cloud DB, or network calls in core features. One approved exception: optional daily exchange-rate downloads for foreign-currency recurrences (`src/features/exchangeRates/services/rateClient.ts`, switchable off in Settings). Never add other network calls, and never call the network inside a DB transaction.
 - Read `docs/architecture.md` before feature work; §10 (ledger) and §12 (integrity) are binding. Product spec: `docs/Android-Budget-App.md`.
-- First implementation of every screen exists (M0–M8 scope: including backup/restore, reset (records only / everything), recurrences, locale and first-day settings, error boundaries, and the recovery screen; no automated tests or release work yet). Full schema + migrations exist. Feature behaviour follows MoneyWallet per `docs/features/*.md`; see `CLAUDE.md` for the code map. Inspect `src/` before changing behavior.
+- First implementation of every screen exists (M0–M8 scope: including backup/restore, reset (records only / everything), recurrences, Recently deleted bin with Undo, locale and first-day settings, error boundaries, and the recovery screen; no automated tests or release work yet). Full schema + migrations exist. Feature behaviour follows MoneyWallet per `docs/features/*.md`; see `CLAUDE.md` for the code map. Inspect `src/` before changing behavior.
 
 ## Commands
 
@@ -39,6 +39,7 @@
 - All financial writes are atomic Drizzle transactions wrapped with `withWriteLock`.
 - Transfers must not affect income, expense, or budget. Debt, credit, and savings movements belong in the separate Cash Flow analysis, not ordinary income/expense.
 - Linked debt/credit/savings transactions cannot be deleted from Records; edit or delete them via the owning feature.
+- Every delete must call `captureToTrash(tx, …)` (src/features/trash) inside the same `runWrite`, before deleting, so it can be undone for 2 days. Never add a "deleted" flag column; deleted rows live only in the `trash` table.
 - Archive referenced accounts and categories instead of hard-deleting them. Signed entries: positive increases an account, negative decreases it.
 - Detailed rules: `docs/architecture.md` §10 and §12.
 

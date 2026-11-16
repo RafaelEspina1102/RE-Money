@@ -1,5 +1,5 @@
 import { Drawer, type DrawerContentComponentProps } from "expo-router/drawer";
-import { HandCoins, Home, PiggyBank, Repeat, Settings } from "lucide-react-native";
+import { HandCoins, Home, PiggyBank, Repeat, Settings, Trash2 } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -10,6 +10,7 @@ const ITEMS = [
   { route: "debts", label: "Debt", Icon: HandCoins },
   { route: "recurrences", label: "Recurrences", Icon: Repeat },
   { route: "savings", label: "Savings", Icon: PiggyBank },
+  { route: "recently-deleted", label: "Recently deleted", Icon: Trash2 },
   { route: "settings", label: "Settings", Icon: Settings },
 ] as const;
 
@@ -53,6 +54,7 @@ export default function DrawerLayout() {
       <Drawer.Screen name="debts" options={{ title: "Debt" }} />
       <Drawer.Screen name="recurrences" options={{ title: "Recurrences" }} />
       <Drawer.Screen name="savings" options={{ title: "Savings" }} />
+      <Drawer.Screen name="recently-deleted" options={{ title: "Recently deleted" }} />
       <Drawer.Screen name="settings" options={{ title: "Settings" }} />
     </Drawer>
   );

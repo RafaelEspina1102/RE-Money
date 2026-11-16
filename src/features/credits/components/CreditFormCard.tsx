@@ -10,7 +10,7 @@ import { useCreateCredit, useUpdateCredit } from "../hooks/useCredits";
 import type { CreditForm } from "../services/creditService";
 import { isDirty, useDiscardGuard } from "@/shared/hooks/useDiscardGuard";
 
-/** Add/edit credit: name of the card, amount to be paid, expiration, note. */
+/** Add/edit credit: name of the card, amount to be paid, deadline, note. */
 export function CreditFormCard({ initial }: { initial: CreditForm | null }) {
   const toInput = useMinorToInput();
   const parse = useAmountParser();
@@ -42,7 +42,7 @@ export function CreditFormCard({ initial }: { initial: CreditForm | null }) {
       <TextField label="Name of the credit card" value={name} onChangeText={setName} maxLength={60} />
       <AmountInput label="Amount to be paid" value={amount} onChange={setAmount} />
       <Muted>Recording a credit doesn&apos;t move money. Payments do, and they show in Records.</Muted>
-      <DateField label="Expiration (optional)" value={dueDate} onChange={setDueDate} optional />
+      <DateField label="Deadline (optional)" value={dueDate} onChange={setDueDate} optional />
       <TextField label="Note (optional)" value={note} onChangeText={setNote} maxLength={500} multiline />
       <ErrorText message={create.error ?? update.error} />
     </FloatingCard>

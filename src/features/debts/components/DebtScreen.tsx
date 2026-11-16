@@ -25,6 +25,7 @@ function DebtList({ debts }: { debts: DebtView[] }) {
           outstandingMinor={debt.outstandingMinor}
           dueDate={debt.dueDate}
           overdue={debt.overdue}
+          overpaidMinor={debt.overpaidMinor}
           tone={debt.direction === "borrowed" ? "expense" : "income"}
           actionLabel={debt.archived ? null : debt.direction === "borrowed" ? "Pay" : "Collect"}
           onAction={() => router.push({ pathname: "/payment", params: { kind: "debt", id: String(debt.id) } })}

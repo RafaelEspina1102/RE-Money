@@ -15,6 +15,7 @@ import {
   type LedgerEntry,
   replaceLedgerTransaction,
 } from "../repositories/ledgerRepository";
+import { captureToTrash, snapshotTransactions } from "../../trash/services/trashService";
 
 export type OrdinaryType = "income" | "expense" | "transfer";
 
@@ -132,6 +133,18 @@ export async function deleteTransaction(id: number): Promise<void> {
         "This record belongs to a debt, credit or savings goal. Delete it from there.",
       );
     }
+    const category = existing.categoryId !== null ? findCategory(tx, existing.categoryId) : undefined;
+    const kindLabel = existing.type === "income" ? "Income" : existing.type === "expense" ? "Expense" : "Transfer";
+    captureToTrash(
+      tx,
+      {
+        kind: "transaction",
+        title: category ? `${kindLabel} · ${category.name}` : kindLabel,
+        subtitle: existing.note ? `${existing.localDate} · ${existing.note}` : existing.localDate,
+        amountMinor: existing.amountMinor,
+      },
+      { rows: snapshotTransactions(tx, [id]) },
+    );
     deleteLedgerTransaction(tx, id);
   });
 }

@@ -73,7 +73,7 @@ export function CreditDetailCard({ id }: { id: number }) {
       </View>
       {data.dueDate ? (
         <Muted style={data.overdue ? { color: colors.expense } : undefined}>
-          {data.overdue ? "Overdue since" : "Expiration"} {formatLocalDate(data.dueDate, currency.locale)}
+          {data.overdue ? "Past deadline since" : "Deadline"} {formatLocalDate(data.dueDate, currency.locale)}
         </Muted>
       ) : null}
       {data.note ? <Muted>{data.note}</Muted> : null}

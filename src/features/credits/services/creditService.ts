@@ -1,5 +1,6 @@
 import { db, runWrite } from "@/db/client";
 import { todayLocalDate } from "@/shared/lib/dates";
+import { compareObligations } from "@/shared/lib/obligations";
 import { invalidStateError, notFoundError, validationError } from "@/shared/lib/errors";
 import { cleanNote, optionalLocalDate, requireName, requirePositiveAmount } from "@/shared/lib/validation";
 
@@ -28,6 +29,7 @@ import {
   listCreditRows,
   updateCreditRow,
 } from "../repositories/creditRepository";
+import { captureToTrash, snapshotRows, snapshotTransactions } from "../../trash/services/trashService";
 
 export interface CreditView {
   id: number;
@@ -74,7 +76,8 @@ export function getCreditsList(): CreditsList {
   const today = todayLocalDate();
   const views = listCreditRows(db).map((row) => toView(row, paid.get(row.id) ?? 0, today));
   const active = views.filter((view) => !view.archived);
-  active.sort((a, b) => Number(a.settled) - Number(b.settled));
+  // Same order as debts: open first, nearest deadline, lowest amount left, name.
+  active.sort(compareObligations);
   return {
     outstandingMinor: active.reduce((sum, view) => sum + view.outstandingMinor, 0),
     active,
@@ -238,6 +241,12 @@ export async function deleteCreditPayment(transactionId: number): Promise<void> 
   return runWrite((tx) => {
     const row = findTransaction(tx, transactionId);
     if (!row || row.type !== "credit_payment") throw notFoundError("payment");
+    const credit = row.creditId !== null ? findCredit(tx, row.creditId) : undefined;
+    captureToTrash(
+      tx,
+      { kind: "credit_payment", title: `Credit payment · ${credit?.name ?? "Credit"}`, subtitle: row.localDate, amountMinor: row.amountMinor },
+      { rows: snapshotTransactions(tx, [transactionId]) },
+    );
     deleteLedgerTransaction(tx, transactionId);
   });
 }
@@ -251,7 +260,14 @@ export async function setCreditArchived(id: number, archived: boolean): Promise<
 
 export async function deleteCreditWithHistory(id: number): Promise<void> {
   return runWrite((tx) => {
-    if (!findCredit(tx, id)) throw notFoundError("credit");
+    const credit = findCredit(tx, id);
+    if (!credit) throw notFoundError("credit");
+    const linkedIds = findLinkedTransactions(tx, { creditId: id }).map((t) => t.id);
+    captureToTrash(
+      tx,
+      { kind: "credit", title: `Credit · ${credit.name}`, subtitle: `${linkedIds.length} payment(s)`, amountMinor: credit.initialOwedMinor },
+      { rows: { credits: snapshotRows(tx, "credits", [id]), ...snapshotTransactions(tx, linkedIds) } },
+    );
     deleteLedgerTransactionsWhere(tx, { creditId: id });
     deleteCreditRow(tx, id);
   });
