@@ -21,7 +21,7 @@ function CreditList({ credits }: { credits: CreditView[] }) {
           key={credit.id}
           icon={credit.icon}
           name={credit.name}
-          caption="Credit · to pay"
+          caption={credit.accountName ? `${credit.accountName} · to pay` : "Credit · to pay"}
           totalMinor={credit.owedMinor}
           paidMinor={credit.paidMinor}
           outstandingMinor={credit.outstandingMinor}

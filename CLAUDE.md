@@ -65,6 +65,9 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
   `reminder_push_log` stops phone notifications repeating. `phoneNotifications.ts` is the only `expo-notifications`
   code (local scheduling, 9:00 on the reminder day). `NotificationBell` lives in `AppHeader`; `ObligationRow` turns
   red and shakes inside the window (`src/shared/lib/reminders.ts`).
+- Credit accounts: `requireCashAccount` / `insertOrdinaryTransaction` / `createCreditForSource` in
+  `transactionService.ts` (the only place credits are auto-created; + screen, recurrences and
+  `creditService.createCreditPurchase` all go through it). Rules in `docs/features/debts.md` → Credit accounts.
 - `src/db/migrate.ts` — throws `MigrationError` (from/to version, failed tag, error ID) for the
   recovery screen in `DatabaseProvider`.
 - `src/shared/hooks/useDiscardGuard.ts` — "Discard changes?" for every form; call `leave()` after save.
@@ -90,4 +93,8 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
 - Expo Router's vendored `usePreventRemove` passes `{ data, repeat }`. To leave after the user confirms,
   call `repeat()`. Re-dispatching `data.action` (the upstream React Navigation pattern) is blocked by the
   still-active guard and loops the prompt forever.
-- Validate after changes: `npx tsc --noEmit`, `npm run lint`, `npx drizzle-kit check`.
+- Renaming a generated migration: drizzle-kit also writes an `import mNNNN from './NNNN_<random>.sql'` line in
+  `drizzle/migrations.js`. Replace that line (don't add a second one) and update the tag in `meta/_journal.json`.
+  tsc and lint don't check `migrations.js`; a duplicate import only fails at bundle time (EAS build 1.4.0 failed this way).
+- Validate after changes: `npx tsc --noEmit`, `npm run lint`, `npx drizzle-kit check`. Before an EAS build, also run
+  `npx expo export --platform android --output-dir <scratch dir>` to catch bundling errors locally.

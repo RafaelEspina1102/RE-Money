@@ -34,7 +34,14 @@ export function categoryTotals(ex: DbExecutor, kind: CategoryKind, period: strin
 export function typeTotals(ex: DbExecutor, period: string): { type: TransactionType; total: number; count: number }[] {
   return ex.all(sql`
     SELECT type, SUM(amount_minor) AS total, COUNT(*) AS count
-    FROM transactions WHERE period = ${period}
+    FROM transactions t WHERE period = ${period}
+      -- Spending on a credit account moves no cash until the credit is paid.
+      AND NOT (
+        EXISTS (SELECT 1 FROM transaction_entries e JOIN accounts a ON a.id = e.account_id
+          WHERE e.transaction_id = t.id AND a.kind = 'credit')
+        AND NOT EXISTS (SELECT 1 FROM transaction_entries e JOIN accounts a ON a.id = e.account_id
+          WHERE e.transaction_id = t.id AND a.kind = 'cash')
+      )
     GROUP BY type
   `);
 }

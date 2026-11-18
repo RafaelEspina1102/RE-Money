@@ -30,8 +30,12 @@ import {
   type RateNeed,
 } from "../../exchangeRates/services/exchangeRateService";
 import { readAllSettings } from "../../settings/repositories/settingsRepository";
-import { insertLedgerTransaction } from "../../transactions/repositories/ledgerRepository";
-import { buildOrdinaryCommand, type TransactionInput } from "../../transactions/services/transactionService";
+import {
+  buildOrdinaryCommand,
+  defaultCreditDeadline,
+  insertOrdinaryTransaction,
+  type TransactionInput,
+} from "../../transactions/services/transactionService";
 import {
   deleteRecurrenceRow,
   findRecurrence,
@@ -147,11 +151,12 @@ function generateDue(ex: DbExecutor, now: number, onlyId?: number): number {
           rateDate: rate.rateDate,
         };
       }
-      const { header, entries } = buildOrdinaryCommand(ex, input);
-      insertLedgerTransaction(
+      // From a credit account this also creates its credit, due a month after the occurrence.
+      insertOrdinaryTransaction(
         ex,
-        { ...header, ...conversion, recurrenceId: row.id, idempotencyKey: `recurrence:${row.id}:${next}` },
-        entries,
+        buildOrdinaryCommand(ex, input),
+        { ...conversion, recurrenceId: row.id, idempotencyKey: `recurrence:${row.id}:${next}` },
+        defaultCreditDeadline(toLocalDate(new Date(next))),
       );
       last = next;
       count += 1;

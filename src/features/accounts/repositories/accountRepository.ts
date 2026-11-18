@@ -25,7 +25,7 @@ export function isActiveAccountNameTaken(ex: DbExecutor, name: string, excludeId
 
 export function insertAccount(
   ex: DbExecutor,
-  values: Pick<AccountRow, "name" | "icon" | "color" | "openingBalanceMinor" | "openedOn">,
+  values: Pick<AccountRow, "name" | "icon" | "color" | "openingBalanceMinor" | "openedOn" | "kind">,
 ): number {
   const now = Date.now();
   const next = ex

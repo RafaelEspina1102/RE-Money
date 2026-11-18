@@ -217,8 +217,13 @@ export function countAccountEntries(ex: DbExecutor, accountId: number): number {
   return Number(row?.count ?? 0);
 }
 
-/** Balance of every account as of a local date (inclusive). See architecture §10.3. */
-export function accountBalancesAsOf(ex: DbExecutor, asOfDate: string): Map<number, number> {
+/**
+ * Balance of every account as of a local date (inclusive). See architecture §10.3.
+ * `kind` limits it to regular (`cash`) or `credit` accounts; a credit account's
+ * balance is its available credit, which is not the user's money.
+ */
+export function accountBalancesAsOf(ex: DbExecutor, asOfDate: string, kind?: "cash" | "credit"): Map<number, number> {
+  const kindFilter = kind ? sql`WHERE a.kind = ${kind}` : sql``;
   const rows = ex.all<{ id: number; balance: number }>(sql`
     SELECT a.id AS id,
       (CASE WHEN a.opened_on <= ${asOfDate} THEN a.opening_balance_minor ELSE 0 END)
@@ -228,7 +233,7 @@ export function accountBalancesAsOf(ex: DbExecutor, asOfDate: string): Map<numbe
           JOIN transactions t ON t.id = e.transaction_id
           WHERE e.account_id = a.id AND t.local_date <= ${asOfDate}
         ), 0) AS balance
-    FROM accounts a
+    FROM accounts a ${kindFilter}
   `);
   return new Map(rows.map((row) => [row.id, Number(row.balance)]));
 }

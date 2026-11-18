@@ -7,7 +7,7 @@ import { useMovementFormValues } from "@/features/transactions/hooks/useTransact
 /** Deposit / withdraw / withdraw everything; with `txId`, edit an existing movement. */
 export default function SavingsTransferRoute() {
   const { id, mode, txId } = useLocalSearchParams<{ id?: string; mode?: SavingsTransferMode; txId?: string }>();
-  const accounts = useAccountOptions();
+  const accounts = useAccountOptions("cash");
   const movement = useMovementFormValues(txId ? Number(txId) : null);
   if (txId && !movement.data) return null;
   const values = movement.data;

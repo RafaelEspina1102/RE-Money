@@ -8,7 +8,7 @@ export default function SavingsGoalRoute() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const goalId = id ? Number(id) : null;
   const { data } = useSavingsGoalForm(goalId);
-  const accounts = useAccountOptions();
+  const accounts = useAccountOptions("cash");
   if (goalId !== null && !data) return null;
   return <SavingsGoalFormCard key={goalId ?? "new"} initial={data ?? null} accounts={accounts.data ?? []} />;
 }

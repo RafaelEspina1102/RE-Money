@@ -1,4 +1,4 @@
-import { db, runWrite } from "@/db/client";
+import { db, type DbExecutor, runWrite } from "@/db/client";
 import { todayLocalDate } from "@/shared/lib/dates";
 import { compareObligations } from "@/shared/lib/obligations";
 import { invalidStateError, notFoundError, validationError } from "@/shared/lib/errors";
@@ -12,12 +12,15 @@ import {
   findLinkedTransactions,
   findTransaction,
   insertLedgerTransaction,
+  type LedgerEntry,
   replaceLedgerTransaction,
   sumLinked,
   sumLinkedByEntity,
 } from "../../transactions/repositories/ledgerRepository";
 import {
+  buildOrdinaryCommand,
   type MovementInput,
+  insertOrdinaryTransaction,
   validateMovement,
   validateMovementEdit,
 } from "../../transactions/services/transactionService";
@@ -43,9 +46,20 @@ export interface CreditView {
   overdue: boolean;
   archived: boolean;
   note: string | null;
+  /** Credit account it was spent/transferred from (payments replenish it); null for a hand-entered credit. */
+  accountId: number | null;
+  accountName: string | null;
+  /** How it was created: from a credit-account expense or transfer, or entered by hand. */
+  source: "expense" | "transfer" | null;
 }
 
-function toView(row: CreditRow, paidMinor: number, today: string): CreditView {
+function sourceKind(ex: DbExecutor, row: CreditRow): CreditView["source"] {
+  if (row.sourceTransactionId === null) return null;
+  const type = findTransaction(ex, row.sourceTransactionId)?.type;
+  return type === "expense" || type === "transfer" ? type : null;
+}
+
+function toView(row: CreditRow, paidMinor: number, today: string, ex: DbExecutor = db): CreditView {
   const outstandingMinor = Math.max(row.initialOwedMinor - paidMinor, 0);
   return {
     id: row.id,
@@ -59,6 +73,9 @@ function toView(row: CreditRow, paidMinor: number, today: string): CreditView {
     overdue: row.dueDate !== null && row.dueDate < today && outstandingMinor > 0,
     archived: row.archivedAt !== null,
     note: row.note,
+    accountId: row.accountId,
+    accountName: row.accountId !== null ? (findAccount(ex, row.accountId)?.name ?? null) : null,
+    source: sourceKind(ex, row),
   };
 }
 
@@ -97,6 +114,8 @@ export interface CreditDetail extends CreditView {
     occurredAt: number;
     note: string | null;
     deletable: boolean;
+    /** The expense/transfer that created a credit-account credit (edit it with the credit). */
+    isSource: boolean;
   }[];
 }
 
@@ -104,22 +123,29 @@ export function getCreditDetail(id: number): CreditDetail {
   const row = findCredit(db, id);
   if (!row) throw notFoundError("credit");
   const linked = findLinkedTransactions(db, { creditId: id });
+  const source = row.sourceTransactionId !== null ? findTransaction(db, row.sourceTransactionId) : undefined;
+  const all = source ? [source, ...linked] : linked;
   const entries = findEntries(
     db,
-    linked.map((t) => t.id),
+    all.map((t) => t.id),
   );
+  const view = toView(row, paidFor(db, id), todayLocalDate());
   return {
-    ...toView(row, paidFor(db, id), todayLocalDate()),
-    movements: linked.map((t) => {
-      const entry = entries.find((e) => e.transactionId === t.id);
+    ...view,
+    movements: all.map((t) => {
+      // The account money left: the paying account, or the credit account for the source.
+      const entry = entries.find((e) => e.transactionId === t.id && e.amountMinor < 0);
+      const isSource = t.id === source?.id;
       return {
         transactionId: t.id,
-        label: "Paid",
+        label: isSource ? (t.type === "transfer" ? "Transferred" : "Spent") : "Paid",
         amountMinor: t.amountMinor,
         accountName: entry ? (findAccount(db, entry.accountId)?.name ?? null) : null,
         occurredAt: t.occurredAt,
         note: t.note,
-        deletable: true,
+        // The expense/transfer that created the credit goes with the credit itself.
+        deletable: !isSource,
+        isSource,
       };
     }),
   };
@@ -151,6 +177,8 @@ export interface CreditForm {
   dueDate: string | null;
   note: string;
   paidMinor: number;
+  source: "expense" | "transfer" | null;
+  accountName: string | null;
 }
 
 export function getCreditForm(id: number): CreditForm {
@@ -164,24 +192,100 @@ export function getCreditForm(id: number): CreditForm {
     dueDate: row.dueDate,
     note: row.note ?? "",
     paidMinor: paidFor(db, id),
+    source: sourceKind(db, row),
+    accountName: row.accountId !== null ? (findAccount(db, row.accountId)?.name ?? null) : null,
   };
 }
 
-/** Recording a credit moves no cash; only payments are transactions (§8.2.7). */
+/** Recording a hand-entered credit moves no cash; only payments are transactions (§8.2.7). */
 export async function createCredit(input: CreditInput): Promise<number> {
   const clean = cleanInput(input);
   return runWrite((tx) => insertCredit(tx, clean));
 }
 
+export interface CreditPurchaseInput {
+  mode: "expense" | "transfer";
+  /** The credit account the money comes from. */
+  creditAccountId: number | null;
+  /** Expense only. */
+  categoryId: number | null;
+  /** Transfer only: the regular account that receives the money. */
+  toAccountId: number | null;
+  amountMinor: number | null;
+  dueDate: string | null;
+  note: string;
+}
+
+/**
+ * Debt → Credit → Add credit (owner rule 2026-11-19): spends (expense) or
+ * transfers from a credit account now. The expense/transfer shows in Records
+ * and the credit is created with it, exactly as if it was entered with +.
+ */
+export async function createCreditPurchase(input: CreditPurchaseInput): Promise<number> {
+  const dueDate = optionalLocalDate(input.dueDate);
+  return runWrite((tx) => {
+    if (input.creditAccountId === null) throw validationError("Choose a credit account.", "account");
+    if (findAccount(tx, input.creditAccountId)?.kind !== "credit") {
+      throw validationError("Choose a credit account.", "account");
+    }
+    const command = buildOrdinaryCommand(tx, {
+      type: input.mode,
+      amountMinor: input.amountMinor,
+      accountId: input.creditAccountId,
+      toAccountId: input.mode === "transfer" ? input.toAccountId : null,
+      categoryId: input.mode === "expense" ? input.categoryId : null,
+      occurredAt: Date.now(),
+      note: input.note,
+    });
+    const { creditId } = insertOrdinaryTransaction(tx, command, {}, dueDate);
+    if (creditId === null) throw invalidStateError("The credit could not be created.");
+    return creditId;
+  });
+}
+
 export async function updateCredit(id: number, input: CreditInput): Promise<void> {
   const clean = cleanInput(input);
   return runWrite((tx) => {
-    if (!findCredit(tx, id)) throw notFoundError("credit");
+    const row = findCredit(tx, id);
+    if (!row) throw notFoundError("credit");
     if (clean.initialOwedMinor < paidFor(tx, id)) {
       throw validationError("The amount can't be less than what was already paid.", "amount");
     }
+    if (row.sourceTransactionId !== null) {
+      // Keep the expense/transfer that created it the same amount (like a debt's funding).
+      const source = findTransaction(tx, row.sourceTransactionId);
+      if (source && source.amountMinor !== clean.initialOwedMinor) {
+        const entries: LedgerEntry[] = findEntries(tx, [source.id]).map((entry) => ({
+          accountId: entry.accountId,
+          amountMinor: entry.amountMinor < 0 ? -clean.initialOwedMinor : clean.initialOwedMinor,
+        }));
+        replaceLedgerTransaction(
+          tx,
+          source.id,
+          {
+            amountMinor: clean.initialOwedMinor,
+            categoryId: source.categoryId,
+            note: source.note,
+            occurredAt: source.occurredAt,
+            localDate: source.localDate,
+            period: source.period,
+          },
+          entries,
+        );
+      }
+      // Its name and icon come from the category / destination account.
+      updateCreditRow(tx, id, { initialOwedMinor: clean.initialOwedMinor, dueDate: clean.dueDate, note: clean.note });
+      return;
+    }
     updateCreditRow(tx, id, clean);
   });
+}
+
+/** Payment entries: money leaves the paying account and, for a credit-account credit, goes back to it. */
+function paymentEntries(credit: CreditRow, accountId: number, amountMinor: number): LedgerEntry[] {
+  const entries: LedgerEntry[] = [{ accountId, amountMinor: -amountMinor }];
+  if (credit.accountId !== null) entries.push({ accountId: credit.accountId, amountMinor });
+  return entries;
 }
 
 export async function recordCreditPayment(creditId: number, input: MovementInput): Promise<number> {
@@ -205,7 +309,7 @@ export async function recordCreditPayment(creditId: number, input: MovementInput
         localDate: movement.localDate,
         period: movement.period,
       },
-      [{ accountId: movement.accountId, amountMinor: -movement.amountMinor }],
+      paymentEntries(credit, movement.accountId, movement.amountMinor),
     );
   });
 }
@@ -232,7 +336,7 @@ export async function updateCreditPayment(transactionId: number, input: Movement
         localDate: movement.localDate,
         period: movement.period,
       },
-      [{ accountId: movement.accountId, amountMinor: -movement.amountMinor }],
+      paymentEntries(credit, movement.accountId, movement.amountMinor),
     );
   });
 }
@@ -263,12 +367,17 @@ export async function deleteCreditWithHistory(id: number): Promise<void> {
     const credit = findCredit(tx, id);
     if (!credit) throw notFoundError("credit");
     const linkedIds = findLinkedTransactions(tx, { creditId: id }).map((t) => t.id);
+    // A credit-account credit also removes the expense/transfer that created it.
+    const sourceId =
+      credit.sourceTransactionId !== null && findTransaction(tx, credit.sourceTransactionId) ? credit.sourceTransactionId : null;
+    const allIds = sourceId !== null ? [sourceId, ...linkedIds] : linkedIds;
     captureToTrash(
       tx,
       { kind: "credit", title: `Credit · ${credit.name}`, subtitle: `${linkedIds.length} payment(s)`, amountMinor: credit.initialOwedMinor },
-      { rows: { credits: snapshotRows(tx, "credits", [id]), ...snapshotTransactions(tx, linkedIds) } },
+      { rows: { credits: snapshotRows(tx, "credits", [id]), ...snapshotTransactions(tx, allIds) } },
     );
     deleteLedgerTransactionsWhere(tx, { creditId: id });
+    if (sourceId !== null) deleteLedgerTransaction(tx, sourceId);
     deleteCreditRow(tx, id);
   });
 }

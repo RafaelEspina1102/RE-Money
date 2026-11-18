@@ -23,7 +23,7 @@ import {
 import {
   dateFields,
   type MovementInput,
-  requireUsableAccount,
+  requireCashAccount,
   validateMovement,
   validateMovementEdit,
 } from "../../transactions/services/transactionService";
@@ -166,9 +166,9 @@ export async function createSavingsGoal(input: GoalInput): Promise<number> {
       if (input.accountId === null) {
         throw validationError("Choose the account the initial amount comes from.", "account");
       }
-      accountId = requireUsableAccount(tx, input.accountId);
+      accountId = requireCashAccount(tx, input.accountId);
     } else if (input.accountId !== null) {
-      accountId = requireUsableAccount(tx, input.accountId);
+      accountId = requireCashAccount(tx, input.accountId);
     }
     const goalId = insertGoal(tx, {
       name,
@@ -226,7 +226,7 @@ export async function updateSavingsGoal(
     const row = findGoal(tx, id);
     if (!row) throw notFoundError("savings goal");
     const accountId =
-      input.accountId === null ? null : requireUsableAccount(tx, input.accountId, "Account", [row.accountId ?? -1]);
+      input.accountId === null ? null : requireCashAccount(tx, input.accountId, "Account", [row.accountId ?? -1]);
     updateGoalRow(tx, id, { name, icon: input.icon || row.icon, targetMinor, dueDate, note, accountId });
   });
 }

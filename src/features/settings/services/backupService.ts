@@ -142,6 +142,8 @@ function checkReferences(data: BackupData) {
   };
   ref(data.categories, "parent_id", categories, "category");
   ref(data.debts, "account_id", accounts, "debt");
+  ref(data.credits, "account_id", accounts, "credit");
+  ref(data.credits, "source_transaction_id", transactions, "credit");
   ref(data.savingsGoals, "account_id", accounts, "savings goal");
   ref(data.recurrences, "account_id", accounts, "recurrence");
   ref(data.recurrences, "to_account_id", accounts, "recurrence");

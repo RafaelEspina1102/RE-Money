@@ -47,6 +47,28 @@ Not in MoneyWallet. A credit has name, amount owed, optional due date, note. Cre
 progress bar, deadline, order, archive, detail and delete-with-history rules as debts. Unlike debts,
 credit payments still **cannot exceed** what's left (overpaying was only requested for debts).
 
+## Credit accounts (owner rule 2026-11-19)
+
+Not in MoneyWallet. An account has `kind` `cash` (regular) or `credit`, chosen when it is created and fixed
+after. A credit account's `opening_balance_minor` is its **credit limit**, so its derived balance is the
+**available credit**. Credit accounts are listed in their own Accounts section and are **not** counted in
+Total balance (Records summary, Accounts/Categories header).
+
+| Rule | Behaviour |
+|---|---|
+| Allowed uses | Expense account, and **From** of a transfer. Not income, not transfer **To** (so never credit → credit), not debts, savings, or payment accounts (`requireCashAccount`). |
+| Expense from it (+ screen, recurrence, or Debt → Credit → Expense) | Ordinary `expense` transaction (counts as an expense, in budgets and Analysis) **plus** a credit: name = category name, icon = category icon, amount = expense, `account_id` = credit account, `source_transaction_id` = the expense. |
+| Transfer from it (+ screen, recurrence, or Debt → Credit → Transfer) | Ordinary `transfer` (credit −A, regular +A) plus a credit named **"Transfer to <account>"**. |
+| Deadline | One month after today (+ screen / Add credit; Add credit lets the user change or clear it). Recurrence occurrences: one month after the occurrence. Clamped to month end. |
+| Payment | `credit_payment` with **two entries**: −A on the paying regular account, +A on the credit account (replenishes it). Hand-entered credits keep one entry. Still capped at what's left. |
+| Records | The source expense/transfer is shown normally but is *linked* to its credit: edit/delete it via the credit. Editing the credit's amount updates the source amount; deleting the credit deletes the source and payments (undoable). |
+| Cash flow | A transaction whose entries are all on credit accounts (a credit-card expense) is left out of Cash Flow; the payment is the cash outflow. |
+| Reset records | Regular accounts go to 0; credit accounts keep their limit (fully available again). |
+
+Add credit (Debt → Credit) no longer creates hand-entered credits; existing ones still work and can be edited.
+`credits.source_transaction_id` has no foreign key (credits ↔ transactions would reference each other);
+`src/db/diagnostics.ts` checks it, the two-entry payments and the allowed uses.
+
 ## Code
 
 `src/features/debts/**`, `src/features/credits/**`; screen `src/app/(drawer)/debts.tsx` (Debt | Credit tabs);

@@ -8,7 +8,7 @@ export default function DebtRoute() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const debtId = id ? Number(id) : null;
   const { data } = useDebtForm(debtId);
-  const accounts = useAccountOptions();
+  const accounts = useAccountOptions("cash");
   if (debtId !== null && !data) return null;
   return <DebtFormCard key={debtId ?? "new"} initial={data ?? null} accounts={accounts.data ?? []} />;
 }

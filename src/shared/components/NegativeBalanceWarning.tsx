@@ -9,7 +9,16 @@ import { useFormatMoney } from "./MoneyText";
  * Non-blocking warning when a movement would leave an account below zero.
  * Negative balances are allowed (assumption A-02, as in MoneyWallet) but never hidden.
  */
-export function NegativeBalanceWarning({ accountName, resultMinor }: { accountName: string; resultMinor: number }) {
+export function NegativeBalanceWarning({
+  accountName,
+  resultMinor,
+  credit = false,
+}: {
+  accountName: string;
+  resultMinor: number;
+  /** A credit account: going below zero means going over its credit limit. */
+  credit?: boolean;
+}) {
   const { colors } = useAppTheme();
   const formatMoney = useFormatMoney();
   if (resultMinor >= 0) return null;
@@ -27,7 +36,9 @@ export function NegativeBalanceWarning({ accountName, resultMinor }: { accountNa
     >
       <AlertTriangle size={18} color={colors.warning} />
       <Text style={{ flex: 1, color: colors.warning, fontSize: font.small, fontWeight: "600" }}>
-        This will leave {accountName} at {formatMoney(resultMinor)}. You can still save it.
+        {credit
+          ? `This goes ${formatMoney(-resultMinor)} over the credit limit of ${accountName}. You can still save it.`
+          : `This will leave ${accountName} at ${formatMoney(resultMinor)}. You can still save it.`}
       </Text>
     </View>
   );

@@ -25,6 +25,8 @@ export interface AccountChoice {
   icon: string;
   color: string;
   balanceMinor: number;
+  /** Credit accounts can only be spent or transferred from. Missing = regular. */
+  kind?: "cash" | "credit";
 }
 
 /**

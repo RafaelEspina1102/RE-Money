@@ -125,6 +125,18 @@ function loadRecordRows(condition: ReturnType<typeof eq>): RecordRow[] {
     db,
     rows.map((row) => row.t.id),
   );
+  // Expenses/transfers from a credit account belong to the credit they created.
+  const txIds = rows.map((row) => row.t.id);
+  const sourceCredits = new Map(
+    txIds.length
+      ? db
+          .select({ id: credits.id, source: credits.sourceTransactionId })
+          .from(credits)
+          .where(inArray(credits.sourceTransactionId, txIds))
+          .all()
+          .map((row) => [row.source as number, row.id] as const)
+      : [],
+  );
   const accountIds = [...new Set(entries.map((entry) => entry.accountId))];
   const accountNames = new Map(
     accountIds.length
@@ -150,6 +162,8 @@ function loadRecordRows(condition: ReturnType<typeof eq>): RecordRow[] {
     const from = txEntries.find((entry) => entry.amountMinor < 0);
     const to = txEntries.find((entry) => entry.amountMinor > 0);
     const accountName = (id?: number) => (id !== undefined ? (accountNames.get(id) ?? "Account") : "");
+    const creditId = sourceCredits.get(t.id);
+    const creditLink = creditId !== undefined ? { owner: "credit" as const, id: creditId } : null;
     const base = {
       id: t.id,
       type: t.type,
@@ -171,7 +185,7 @@ function loadRecordRows(condition: ReturnType<typeof eq>): RecordRow[] {
         icon: categoryIcon ?? "tag",
         color: categoryColor ?? NEUTRAL_COLOR,
         tone: t.type,
-        linked: null,
+        linked: creditLink,
       };
     }
     if (t.type === "transfer") {
@@ -182,7 +196,7 @@ function loadRecordRows(condition: ReturnType<typeof eq>): RecordRow[] {
         icon: TYPE_ICONS.transfer ?? "arrow-left-right",
         color: NEUTRAL_COLOR,
         tone: "neutral" as const,
-        linked: null,
+        linked: creditLink,
       };
     }
     const owner: LinkedOwner = t.debtId !== null ? "debt" : t.creditId !== null ? "credit" : "savings";
@@ -219,14 +233,14 @@ export function getRecords(period: string): RecordGroup[] {
 export interface PeriodSummary {
   incomeMinor: number;
   expenseMinor: number;
-  /** Sum of all account balances at the end of the month (architecture §10.6.3). */
+  /** Sum of all regular account balances at the end of the month (architecture §10.6.3); credit accounts excluded. */
   totalBalanceMinor: number;
 }
 
 export function getPeriodSummary(period: string): PeriodSummary {
   const totals = sumByType(db, { period });
   let total = 0;
-  for (const balance of accountBalancesAsOf(db, lastDayOfPeriod(period)).values()) total += balance;
+  for (const balance of accountBalancesAsOf(db, lastDayOfPeriod(period), "cash").values()) total += balance;
   return { incomeMinor: totals.income, expenseMinor: totals.expense, totalBalanceMinor: total };
 }
 
@@ -241,7 +255,7 @@ export function getAllTimeSummary(): AllTimeSummary {
   const today = todayLocalDate();
   const totals = sumByType(db, { upToDate: today });
   let total = 0;
-  for (const balance of accountBalancesAsOf(db, today).values()) total += balance;
+  for (const balance of accountBalancesAsOf(db, today, "cash").values()) total += balance;
   return { totalBalanceMinor: total, incomeMinor: totals.income, expenseMinor: totals.expense };
 }
 
@@ -273,5 +287,5 @@ export function getRecordDetail(id: number): RecordDetail {
         ?.name ?? "Account",
     amountMinor: entry.amountMinor,
   }));
-  return { ...row, categoryParentName, editable: isOrdinaryType(row.type), entries };
+  return { ...row, categoryParentName, editable: isOrdinaryType(row.type) && row.linked === null, entries };
 }

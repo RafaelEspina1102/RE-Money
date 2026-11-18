@@ -1,11 +1,12 @@
 import { db, type DbExecutor, runWrite } from "@/db/client";
 import type { TransactionType } from "@/db/schema";
-import { toLocalDate, toPeriod } from "@/shared/lib/dates";
+import { addMonthsToLocalDate, toLocalDate, todayLocalDate, toPeriod } from "@/shared/lib/dates";
 import { invalidStateError, notFoundError, validationError } from "@/shared/lib/errors";
 import { cleanNote, requirePositiveAmount } from "@/shared/lib/validation";
 
 import { findAccount } from "../../accounts/repositories/accountRepository";
 import { findCategory } from "../../categories/repositories/categoryRepository";
+import { findCreditBySource, insertCredit } from "../../credits/repositories/creditRepository";
 import { writeSetting } from "../../settings/repositories/settingsRepository";
 import {
   deleteLedgerTransaction,
@@ -13,6 +14,7 @@ import {
   findTransaction,
   insertLedgerTransaction,
   type LedgerEntry,
+  type LedgerHeader,
   replaceLedgerTransaction,
 } from "../repositories/ledgerRepository";
 import { captureToTrash, snapshotTransactions } from "../../trash/services/trashService";
@@ -63,6 +65,26 @@ export function requireUsableAccount(
   return accountId;
 }
 
+/**
+ * Like `requireUsableAccount`, but rejects credit accounts. Credit accounts can
+ * only be spent from (expense) or transferred from; income, transfers into them,
+ * and debt/credit/savings movements need a regular account.
+ */
+export function requireCashAccount(
+  ex: DbExecutor,
+  accountId: number | null,
+  label = "Account",
+  keepIds: number[] = [],
+  reason = "A credit account can't be used here. Choose a regular account.",
+): number {
+  const id = requireUsableAccount(ex, accountId, label, keepIds);
+  if (findAccount(ex, id)?.kind === "credit") throw validationError(reason, "account");
+  return id;
+}
+
+/** Default credit deadline: one month after `from` (`YYYY-MM-DD`). */
+export const defaultCreditDeadline = (from: string = todayLocalDate()) => addMonthsToLocalDate(from, 1);
+
 /** Validates an ordinary transaction and builds its header + signed entries. Reused by recurrences. */
 export function buildOrdinaryCommand(ex: DbExecutor, input: TransactionInput, existing?: { categoryId: number | null; accountIds: number[] }) {
   const amountMinor = requirePositiveAmount(input.amountMinor);
@@ -72,7 +94,13 @@ export function buildOrdinaryCommand(ex: DbExecutor, input: TransactionInput, ex
 
   if (input.type === "transfer") {
     const from = requireUsableAccount(ex, input.accountId, "From account", keep);
-    const to = requireUsableAccount(ex, input.toAccountId, "To account", keep);
+    const to = requireCashAccount(
+      ex,
+      input.toAccountId,
+      "To account",
+      keep,
+      "You can't transfer into a credit account. Pay its credits in Debt → Credit instead.",
+    );
     if (from === to) throw validationError("Choose two different accounts.", "toAccount");
     const entries: LedgerEntry[] = [
       { accountId: from, amountMinor: -amountMinor },
@@ -81,7 +109,10 @@ export function buildOrdinaryCommand(ex: DbExecutor, input: TransactionInput, ex
     return { header: { type: input.type, amountMinor, note, categoryId: null, ...dates }, entries };
   }
 
-  const accountId = requireUsableAccount(ex, input.accountId, "Account", keep);
+  const accountId =
+    input.type === "income"
+      ? requireCashAccount(ex, input.accountId, "Account", keep, "Income can't go into a credit account.")
+      : requireUsableAccount(ex, input.accountId, "Account", keep);
   if (input.categoryId === null) throw validationError("Category is required.", "category");
   const category = findCategory(ex, input.categoryId);
   if (!category) throw validationError("Category no longer exists.", "category");
@@ -98,10 +129,66 @@ export function buildOrdinaryCommand(ex: DbExecutor, input: TransactionInput, ex
   };
 }
 
+type OrdinaryCommand = ReturnType<typeof buildOrdinaryCommand>;
+
+/**
+ * Creates the credit for an expense or transfer paid from a credit account
+ * (owner rule 2026-11-19): expense → named after the category; transfer →
+ * "Transfer to <account>". Does nothing for other accounts. Must run inside `runWrite`.
+ */
+export function createCreditForSource(
+  ex: DbExecutor,
+  transactionId: number,
+  command: OrdinaryCommand,
+  dueDate: string | null,
+): number | null {
+  const { header, entries } = command;
+  if (header.type === "income") return null;
+  const source = entries.find((entry) => entry.amountMinor < 0);
+  const account = source ? findAccount(ex, source.accountId) : undefined;
+  if (!account || account.kind !== "credit") return null;
+  let name: string;
+  let icon: string;
+  if (header.type === "expense") {
+    const category = header.categoryId !== null ? findCategory(ex, header.categoryId) : undefined;
+    name = category?.name ?? "Expense";
+    icon = category?.icon ?? "credit-card";
+  } else {
+    const to = entries.find((entry) => entry.amountMinor > 0);
+    name = `Transfer to ${(to && findAccount(ex, to.accountId)?.name) || "account"}`;
+    icon = "arrow-left-right";
+  }
+  return insertCredit(ex, {
+    name,
+    icon,
+    initialOwedMinor: header.amountMinor,
+    dueDate,
+    note: header.note,
+    accountId: account.id,
+    sourceTransactionId: transactionId,
+  });
+}
+
+/**
+ * Inserts an ordinary transaction; when its money comes from a credit account,
+ * also creates the matching credit. `dueDate` defaults to one month after today.
+ */
+export function insertOrdinaryTransaction(
+  ex: DbExecutor,
+  command: OrdinaryCommand,
+  extra: Partial<LedgerHeader> = {},
+  dueDate: string | null = defaultCreditDeadline(),
+): { transactionId: number; creditId: number | null } {
+  const transactionId = insertLedgerTransaction(ex, { ...command.header, ...extra }, command.entries);
+  return { transactionId, creditId: createCreditForSource(ex, transactionId, command, dueDate) };
+}
+
+const CREDIT_OWNED = "This record belongs to a credit. Open it in Debt → Credit to edit or delete it.";
+
 export async function createTransaction(input: TransactionInput, idempotencyKey: string): Promise<number> {
   return runWrite((tx) => {
-    const { header, entries } = buildOrdinaryCommand(tx, input);
-    const id = insertLedgerTransaction(tx, { ...header, idempotencyKey }, entries);
+    const command = buildOrdinaryCommand(tx, input);
+    const { transactionId: id } = insertOrdinaryTransaction(tx, command, { idempotencyKey });
     // Remember the account (transfer: the From account) for the next + entry. Not the category.
     writeSetting(tx, "last_account_id", String(input.accountId));
     return id;
@@ -118,9 +205,12 @@ export async function updateTransaction(id: number, input: TransactionInput): Pr
     if (existing.type !== input.type) {
       throw invalidStateError("The type of a transaction can't change. Delete it and create a new one.");
     }
+    if (findCreditBySource(tx, id)) throw invalidStateError(CREDIT_OWNED);
     const accountIds = findEntries(tx, [id]).map((entry) => entry.accountId);
-    const { header, entries } = buildOrdinaryCommand(tx, input, { categoryId: existing.categoryId, accountIds });
-    replaceLedgerTransaction(tx, id, header, entries);
+    const command = buildOrdinaryCommand(tx, input, { categoryId: existing.categoryId, accountIds });
+    replaceLedgerTransaction(tx, id, command.header, command.entries);
+    // Moved onto a credit account: it now needs its credit.
+    createCreditForSource(tx, id, command, defaultCreditDeadline());
   });
 }
 
@@ -133,6 +223,7 @@ export async function deleteTransaction(id: number): Promise<void> {
         "This record belongs to a debt, credit or savings goal. Delete it from there.",
       );
     }
+    if (findCreditBySource(tx, id)) throw invalidStateError(CREDIT_OWNED);
     const category = existing.categoryId !== null ? findCategory(tx, existing.categoryId) : undefined;
     const kindLabel = existing.type === "income" ? "Income" : existing.type === "expense" ? "Expense" : "Transfer";
     captureToTrash(
@@ -162,7 +253,7 @@ export interface TransactionFormValues {
 export function getTransactionFormValues(id: number): TransactionFormValues {
   const row = findTransaction(db, id);
   if (!row) throw notFoundError("transaction");
-  if (!isOrdinaryType(row.type)) {
+  if (!isOrdinaryType(row.type) || findCreditBySource(db, id)) {
     throw invalidStateError("This record is managed by its debt, credit or savings goal.");
   }
   const entries = findEntries(db, [id]);
@@ -191,7 +282,7 @@ export interface MovementInput {
 export function validateMovement(ex: DbExecutor, input: MovementInput) {
   return {
     amountMinor: requirePositiveAmount(input.amountMinor),
-    accountId: requireUsableAccount(ex, input.accountId),
+    accountId: requireCashAccount(ex, input.accountId),
     note: cleanNote(input.note),
     ...dateFields(input.occurredAt),
   };
@@ -213,7 +304,9 @@ export interface MovementFormValues {
 export function getMovementFormValues(transactionId: number): MovementFormValues {
   const row = findTransaction(db, transactionId);
   if (!row) throw notFoundError("record");
-  const [entry] = findEntries(db, [transactionId]);
+  // Credit payments may also have a + entry on the credit account they replenish.
+  const entries = findEntries(db, [transactionId]);
+  const entry = entries.find((e) => e.amountMinor < 0) ?? entries[0];
   return {
     transactionId,
     type: row.type,
@@ -235,7 +328,7 @@ export function validateMovementEdit(ex: DbExecutor, transactionId: number, inpu
   const keep = findEntries(ex, [transactionId]).map((entry) => entry.accountId);
   return {
     amountMinor: requirePositiveAmount(input.amountMinor),
-    accountId: requireUsableAccount(ex, input.accountId, "Account", keep),
+    accountId: requireCashAccount(ex, input.accountId, "Account", keep),
     note: cleanNote(input.note),
     ...dateFields(input.occurredAt),
   };

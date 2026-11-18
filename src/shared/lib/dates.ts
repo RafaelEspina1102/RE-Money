@@ -99,3 +99,10 @@ export function formatTime(epochMs: number, locale: string): string {
     return "";
   }
 }
+
+/** `YYYY-MM-DD` plus N months, clamped to the month's last day (Jan 31 + 1 → Feb 28/29). */
+export function addMonthsToLocalDate(localDate: string, months: number): string {
+  const [year, month, day] = localDate.split("-").map(Number);
+  const lastDay = new Date(year, month - 1 + months + 1, 0).getDate();
+  return toLocalDate(new Date(year, month - 1 + months, Math.min(day, lastDay)));
+}

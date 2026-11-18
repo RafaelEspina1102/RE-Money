@@ -32,10 +32,37 @@ const CHECKS: { check: string; query: ReturnType<typeof sql> }[] = [
   {
     check: "linked movement must have one entry with the right sign",
     query: sql`SELECT t.id FROM transactions t
-      WHERE t.type IN ('debt_repay','debt_collect','credit_payment','savings_deposit','savings_withdraw')
+      WHERE (t.type IN ('debt_repay','debt_collect','savings_deposit','savings_withdraw')
+        OR t.type = 'credit_payment' AND (SELECT account_id FROM credits c WHERE c.id = t.credit_id) IS NULL)
       AND ((SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) <> 1
         OR EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id AND e.amount_minor <>
           CASE WHEN t.type IN ('debt_collect','savings_withdraw') THEN t.amount_minor ELSE -t.amount_minor END))`,
+  },
+  {
+    check: "credit-account credit payment must take from a regular account and give back to its credit account",
+    query: sql`SELECT t.id FROM transactions t JOIN credits c ON c.id = t.credit_id
+      WHERE t.type = 'credit_payment' AND c.account_id IS NOT NULL AND (
+        (SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) <> 2
+        OR NOT EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id
+          AND e.account_id = c.account_id AND e.amount_minor = t.amount_minor)
+        OR NOT EXISTS (SELECT 1 FROM transaction_entries e JOIN accounts a ON a.id = e.account_id
+          WHERE e.transaction_id = t.id AND a.kind = 'cash' AND e.amount_minor = -t.amount_minor))`,
+  },
+  {
+    check: "credit-account credit must point to its expense/transfer from that credit account, for the same amount",
+    query: sql`SELECT c.id FROM credits c WHERE c.source_transaction_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM transactions t JOIN transaction_entries e ON e.transaction_id = t.id
+      WHERE t.id = c.source_transaction_id AND t.type IN ('expense','transfer')
+        AND t.amount_minor = c.initial_owed_minor AND e.account_id = c.account_id AND e.amount_minor < 0)`,
+  },
+  {
+    check: "credit accounts can't receive income or transfers, or be used by debts and savings",
+    query: sql`SELECT DISTINCT t.id FROM transactions t
+      JOIN transaction_entries e ON e.transaction_id = t.id
+      JOIN accounts a ON a.id = e.account_id AND a.kind = 'credit'
+      WHERE t.type IN ('income','debt_borrow','debt_lend','debt_repay','debt_collect','savings_deposit','savings_withdraw')
+        OR (t.type = 'transfer' AND e.amount_minor > 0)
+        OR (t.type = 'credit_payment' AND e.amount_minor < 0)`,
   },
   {
     check: "debt funding must have at most one entry with the right sign",

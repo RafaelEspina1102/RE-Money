@@ -14,7 +14,8 @@ import {
 } from "../services/accountService";
 
 export const useAccountsList = () => useLiveData(getAccountsList, []);
-export const useAccountOptions = () => useLiveData(getAccountOptions, []);
+/** `kind: "cash"` leaves out credit accounts (debts, savings, payments, income). */
+export const useAccountOptions = (kind?: "cash" | "credit") => useLiveData(() => getAccountOptions(kind), [kind]);
 export const useAccountForm = (id: number | null) =>
   useLiveData(() => (id === null ? null : getAccountForm(id)), [id]);
 export const useAllTimeSummary = () => useLiveData(getAllTimeSummary, []);

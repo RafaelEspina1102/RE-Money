@@ -20,19 +20,26 @@ import {
 import { type MoveDirection, moveInList } from "@/shared/lib/reorder";
 import { captureToTrash, snapshotRows } from "../../trash/services/trashService";
 import { sql } from "drizzle-orm";
+import type { AccountKind } from "@/db/schema";
 
 export interface AccountView {
   id: number;
   name: string;
   icon: string;
   color: string;
+  kind: AccountKind;
+  /** Regular account: starting balance. Credit account: the credit limit. */
   openingBalanceMinor: number;
+  /** Regular account: money in it. Credit account: credit still available. */
   balanceMinor: number;
   archived: boolean;
 }
 
 export interface AccountsList {
+  /** Active regular accounts. */
   active: AccountView[];
+  /** Active credit accounts. */
+  credit: AccountView[];
   archived: AccountView[];
 }
 
@@ -43,12 +50,14 @@ export function getAccountsList(): AccountsList {
     name: row.name,
     icon: row.icon,
     color: row.color,
+    kind: row.kind,
     openingBalanceMinor: row.openingBalanceMinor,
     balanceMinor: balances.get(row.id) ?? 0,
     archived: row.archivedAt !== null,
   }));
   return {
-    active: views.filter((view) => !view.archived),
+    active: views.filter((view) => !view.archived && view.kind === "cash"),
+    credit: views.filter((view) => !view.archived && view.kind === "credit"),
     archived: views.filter((view) => view.archived),
   };
 }
@@ -59,16 +68,20 @@ export interface AccountOption {
   icon: string;
   color: string;
   balanceMinor: number;
+  kind: AccountKind;
 }
 
-/** Active accounts for pickers. Archived accounts are never offered. */
-export function getAccountOptions(): AccountOption[] {
-  return getAccountsList().active.map(({ id, name, icon, color, balanceMinor }) => ({
+/** Active accounts for pickers (regular first, then credit). Archived accounts are never offered. */
+export function getAccountOptions(kind?: AccountKind): AccountOption[] {
+  const list = getAccountsList();
+  const rows = kind === "cash" ? list.active : kind === "credit" ? list.credit : [...list.active, ...list.credit];
+  return rows.map(({ id, name, icon, color, balanceMinor, kind: accountKind }) => ({
     id,
     name,
     icon,
     color,
     balanceMinor,
+    kind: accountKind,
   }));
 }
 
@@ -77,6 +90,7 @@ export interface AccountForm {
   name: string;
   icon: string;
   color: string;
+  kind: AccountKind;
   openingBalanceMinor: number;
   archived: boolean;
   openedOn: string;
@@ -92,6 +106,7 @@ export function getAccountForm(id: number): AccountForm {
     name: row.name,
     icon: row.icon,
     color: row.color,
+    kind: row.kind,
     openingBalanceMinor: row.openingBalanceMinor,
     archived: row.archivedAt !== null,
     openedOn: row.openedOn,
@@ -103,37 +118,55 @@ export interface AccountInput {
   name: string;
   icon: string;
   color: string;
+  /** Regular account: starting balance. Credit account: the credit limit (> 0). */
   openingBalanceMinor: number;
 }
 
-function validate(input: AccountInput): AccountInput {
+function validate(input: AccountInput, kind: AccountKind): AccountInput {
   if (!Number.isSafeInteger(input.openingBalanceMinor)) {
-    throw validationError("Initial amount is not valid.", "amount");
+    throw validationError(kind === "credit" ? "Credit limit is not valid." : "Initial amount is not valid.", "amount");
+  }
+  if (kind === "credit" && input.openingBalanceMinor <= 0) {
+    throw validationError("Enter a credit limit greater than zero.", "amount");
   }
   return { ...input, name: requireName(input.name, "Account name") };
 }
 
-export async function createAccount(input: AccountInput): Promise<number> {
-  const clean = validate(input);
+/** `kind` is chosen once: a regular account can't become a credit account later, or the reverse. */
+export async function createAccount(input: AccountInput & { kind?: AccountKind }): Promise<number> {
+  const kind = input.kind === "credit" ? "credit" : "cash";
+  const clean = validate(input, kind);
   return runWrite((tx) => {
     if (isActiveAccountNameTaken(tx, clean.name)) {
       throw validationError("An account with this name already exists.", "name");
     }
-    return insertAccount(tx, { ...clean, openedOn: todayLocalDate() });
+    return insertAccount(tx, {
+      name: clean.name,
+      icon: clean.icon,
+      color: clean.color,
+      openingBalanceMinor: clean.openingBalanceMinor,
+      kind,
+      openedOn: todayLocalDate(),
+    });
   });
 }
 
 export async function updateAccount(id: number, input: AccountInput): Promise<void> {
-  const clean = validate(input);
   return runWrite((tx) => {
     const row = findAccount(tx, id);
     if (!row) throw notFoundError("account");
+    const clean = validate(input, row.kind);
     if (isActiveAccountNameTaken(tx, clean.name, id)) {
       throw validationError("An account with this name already exists.", "name");
     }
     // Owner decision (2026-11-15): the starting balance stays editable after transactions
     // exist. Balances are derived, so every month from `opened_on` re-derives automatically.
-    updateAccountRow(tx, id, clean);
+    updateAccountRow(tx, id, {
+      name: clean.name,
+      icon: clean.icon,
+      color: clean.color,
+      openingBalanceMinor: clean.openingBalanceMinor,
+    });
   });
 }
 
@@ -183,16 +216,20 @@ export async function restoreAccount(id: number): Promise<void> {
 }
 
 /**
- * Moves an active account one place up or down in the Accounts tab (and in
- * every account picker). The active list is renumbered 1..n.
+ * Moves an active account one place up or down within its section (regular or
+ * credit accounts) in the Accounts tab and every account picker. All active
+ * accounts are renumbered 1..n, regular ones first.
  */
 export async function moveAccount(id: number, direction: MoveDirection): Promise<void> {
   return runWrite((tx) => {
-    const ids = listAccounts(tx)
-      .filter((row) => row.archivedAt === null)
-      .map((row) => row.id);
-    const next = moveInList(ids, id, direction);
-    if (!next) return;
-    next.forEach((accountId, index) => setAccountSortOrder(tx, accountId, index + 1));
+    const active = listAccounts(tx).filter((row) => row.archivedAt === null);
+    const row = active.find((account) => account.id === id);
+    if (!row) return;
+    const section = active.filter((account) => account.kind === row.kind).map((account) => account.id);
+    const moved = moveInList(section, id, direction);
+    if (!moved) return;
+    const cash = row.kind === "cash" ? moved : active.filter((a) => a.kind === "cash").map((a) => a.id);
+    const credit = row.kind === "credit" ? moved : active.filter((a) => a.kind === "credit").map((a) => a.id);
+    [...cash, ...credit].forEach((accountId, index) => setAccountSortOrder(tx, accountId, index + 1));
   });
 }

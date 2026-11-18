@@ -34,7 +34,9 @@ export function CreditDetailCard({ id }: { id: number }) {
   const confirmDelete = () =>
     Alert.alert(
       "Delete credit and its payments?",
-      "The credit and all its payment records are removed, and account balances are restored.",
+      data.accountName
+        ? `The credit, its ${data.source ?? "expense"} from ${data.accountName} and all its payments are removed, and account balances are restored.`
+        : "The credit and all its payment records are removed, and account balances are restored.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -76,6 +78,12 @@ export function CreditDetailCard({ id }: { id: number }) {
           {data.overdue ? "Past deadline since" : "Deadline"} {formatLocalDate(data.dueDate, currency.locale)}
         </Muted>
       ) : null}
+      {data.accountName ? (
+        <Muted>
+          {data.source === "transfer" ? "Transferred" : "Spent"} from {data.accountName}. Payments give the credit back
+          to it.
+        </Muted>
+      ) : null}
       {data.note ? <Muted>{data.note}</Muted> : null}
       {!data.settled && !data.archived ? (
         <Button
@@ -84,12 +92,14 @@ export function CreditDetailCard({ id }: { id: number }) {
           onPress={() => router.push({ pathname: "/payment", params: { kind: "credit", id: String(id) } })}
         />
       ) : null}
-      <SectionHeader title="Payments" />
+      <SectionHeader title={data.accountName ? "History" : "Payments"} />
       <MovementHistory
         items={data.movements.map((movement) => ({ ...movement, tone: "expense" as const }))}
         onDelete={(transactionId) => void deletePayment.mutate(transactionId)}
         onEdit={(item) =>
-          router.push({ pathname: "/payment", params: { kind: "credit", txId: String(item.transactionId) } })
+          data.movements.find((movement) => movement.transactionId === item.transactionId)?.isSource
+            ? router.replace({ pathname: "/credit", params: { id: String(id) } })
+            : router.push({ pathname: "/payment", params: { kind: "credit", txId: String(item.transactionId) } })
         }
       />
       <ErrorText message={deletePayment.error ?? archive.error ?? destroy.error} />

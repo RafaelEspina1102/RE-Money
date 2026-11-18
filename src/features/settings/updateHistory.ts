@@ -26,12 +26,16 @@ export const UPDATE_HISTORY: UpdateEntry[] = [
   {
     version: "1.4.0",
     build: 7,
-    date: null,
+    date: "2026-11-19",
     changes: [
       { type: "new", text: "Notifications: a bell at the top right lists debts, credits, savings goals and recurrences whose date is coming up. A red dot means there's something new." },
       { type: "new", text: "Choose how many days before each kind's deadline or target date to be reminded (Settings → Reminders, or in Notifications)." },
       { type: "new", text: "Phone notifications for reminders, at 9:00 AM on the reminder day. Can be turned off." },
       { type: "new", text: "Debts and credits that are due soon or overdue turn red, show how many days are left and give a little shake." },
+      { type: "new", text: "Credit accounts: add a credit card in Accounts → Credit accounts with its credit limit. Its balance is the credit you have left, and it isn't counted in Total balance." },
+      { type: "new", text: "Spending (expense) or transferring from a credit account adds a credit in Debt → Credit, due in a month: named after the category, or \"Transfer to <account>\". Paying it gives the credit back to the card." },
+      { type: "improved", text: "Debt → Credit → Add credit now has Expense (pick a category) and Transfer (pick the account to send to), with the deadline set to a month from today." },
+      { type: "improved", text: "Credit accounts can't receive income or transfers, and can't be used for debts, savings or payments." },
     ],
   },
   {

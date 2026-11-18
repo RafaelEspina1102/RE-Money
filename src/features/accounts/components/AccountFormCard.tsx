@@ -4,7 +4,7 @@ import { Alert } from "react-native";
 
 import { ACCOUNT_ICON_KEYS } from "@/shared/components/AppIcon";
 import { AmountInput, useAmountParser, useMinorToInput } from "@/shared/components/AmountInput";
-import { Button, ErrorText, Muted, TextField } from "@/shared/components/controls";
+import { Button, ErrorText, Muted, SegmentedControl, TextField } from "@/shared/components/controls";
 import { FloatingCard } from "@/shared/components/FloatingCard";
 import { ColorPicker, IconPicker } from "@/shared/components/Pickers";
 import { useCurrency } from "@/providers/SettingsProvider";
@@ -14,31 +14,42 @@ import { useCreateAccount, useDeleteOrArchiveAccount, useUpdateAccount } from ".
 import type { AccountForm } from "../services/accountService";
 import { isDirty, useDiscardGuard } from "@/shared/hooks/useDiscardGuard";
 
-/** Add/edit account card: name (default "Untitled"), initial amount (default 0), icon. */
-export function AccountFormCard({ initial }: { initial: AccountForm | null }) {
+/**
+ * Add/edit account card: name (default "Untitled"), initial amount (default 0), icon.
+ * A credit account (chosen when adding; fixed afterwards) asks for its credit limit instead.
+ */
+export function AccountFormCard({
+  initial,
+  initialKind = "cash",
+}: {
+  initial: AccountForm | null;
+  initialKind?: "cash" | "credit";
+}) {
   const currency = useCurrency();
   const toInput = useMinorToInput();
   const parse = useAmountParser(true);
   const create = useCreateAccount();
   const update = useUpdateAccount();
   const remove = useDeleteOrArchiveAccount();
+  const [kind, setKind] = useState<"cash" | "credit">(initial?.kind ?? initialKind);
+  const credit = kind === "credit";
   const [name, setName] = useState(initial?.name ?? "Untitled");
-  const [amount, setAmount] = useState(initial ? toInput(initial.openingBalanceMinor) : "0");
-  const [icon, setIcon] = useState(initial?.icon ?? "wallet");
+  const [amount, setAmount] = useState(initial ? toInput(initial.openingBalanceMinor) : credit ? "" : "0");
+  const [icon, setIcon] = useState(initial?.icon ?? (credit ? "credit-card" : "wallet"));
   const [color, setColor] = useState(initial?.color ?? "#1E88E5");
   const [amountError, setAmountError] = useState<string | null>(null);
 
-  const [initialSnapshot] = useState(() => ({ name, amount, icon, color }));
-  const { leave } = useDiscardGuard(isDirty({ name, amount, icon, color }, initialSnapshot));
+  const [initialSnapshot] = useState(() => ({ kind, name, amount, icon, color }));
+  const { leave } = useDiscardGuard(isDirty({ kind, name, amount, icon, color }, initialSnapshot));
   const save = async () => {
     const openingBalanceMinor = amount.trim() === "" ? 0 : parse(amount);
-    if (openingBalanceMinor === null) {
-      setAmountError("Enter a valid amount.");
+    if (openingBalanceMinor === null || (credit && openingBalanceMinor <= 0)) {
+      setAmountError(credit ? "Enter a credit limit greater than zero." : "Enter a valid amount.");
       return;
     }
     setAmountError(null);
     const input = { name, icon, color, openingBalanceMinor };
-    const result = initial ? await update.mutate(initial.id, input) : await create.mutate(input);
+    const result = initial ? await update.mutate(initial.id, input) : await create.mutate({ ...input, kind });
     if (result.ok) leave();
   };
 
@@ -66,7 +77,7 @@ export function AccountFormCard({ initial }: { initial: AccountForm | null }) {
   const pending = create.pending || update.pending;
   return (
     <FloatingCard
-      title={initial ? "Edit account" : "New account"}
+      title={initial ? (credit ? "Edit credit account" : "Edit account") : credit ? "New credit account" : "New account"}
       footer={
         <>
           {initial && !initial.archived ? (
@@ -77,9 +88,34 @@ export function AccountFormCard({ initial }: { initial: AccountForm | null }) {
         </>
       }
     >
+      {initial ? null : (
+        <SegmentedControl<"cash" | "credit">
+          options={[
+            { value: "cash", label: "Regular" },
+            { value: "credit", label: "Credit account" },
+          ]}
+          value={kind}
+          onChange={(next) => {
+            setKind(next);
+            if (next === "credit" && amount === "0") setAmount("");
+            if (next === "cash" && amount === "") setAmount("0");
+            if (icon === "wallet" || icon === "credit-card") setIcon(next === "credit" ? "credit-card" : "wallet");
+          }}
+        />
+      )}
       <TextField label="Name" value={name} onChangeText={setName} selectTextOnFocus maxLength={60} />
-      <AmountInput label="Initial amount" value={amount} onChange={setAmount} error={amountError} allowNegative />
-      {initial?.hasEntries ? (
+      {credit ? (
+        <>
+          <AmountInput label="Credit limit" value={amount} onChange={setAmount} error={amountError} />
+          <Muted>
+            The balance shows how much credit is left. Spending or transferring from it adds a credit in Debt → Credit
+            (due in a month); paying that credit gives the amount back. Not counted in Total balance.
+          </Muted>
+        </>
+      ) : (
+        <AmountInput label="Initial amount" value={amount} onChange={setAmount} error={amountError} allowNegative />
+      )}
+      {initial?.hasEntries && !credit ? (
         <Muted>
           Changing the initial amount updates this account&apos;s balance in every month from{" "}
           {formatLocalDate(initial.openedOn, currency.locale)} onward.

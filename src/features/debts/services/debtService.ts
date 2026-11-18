@@ -20,7 +20,7 @@ import {
 import {
   dateFields,
   type MovementInput,
-  requireUsableAccount,
+  requireCashAccount,
   validateMovement,
   validateMovementEdit,
 } from "../../transactions/services/transactionService";
@@ -206,7 +206,7 @@ function cleanInput(input: DebtInput) {
 export async function createDebt(input: DebtInput): Promise<number> {
   const clean = cleanInput(input);
   return runWrite((tx) => {
-    const accountId = input.accountId === null ? null : requireUsableAccount(tx, input.accountId);
+    const accountId = input.accountId === null ? null : requireCashAccount(tx, input.accountId);
     const debtId = insertDebt(tx, {
       direction: clean.direction,
       name: clean.name,

@@ -44,6 +44,7 @@
 - Transfers must not affect income, expense, or budget. Debt, credit, and savings movements belong in the separate Cash Flow analysis, not ordinary income/expense.
 - Linked debt/credit/savings transactions cannot be deleted from Records; edit or delete them via the owning feature.
 - Every delete must call `captureToTrash(tx, …)` (src/features/trash) inside the same `runWrite`, before deleting, so it can be undone for 2 days. Never add a "deleted" flag column; deleted rows live only in the `trash` table.
+- Credit accounts (`accounts.kind = 'credit'`, limit = opening balance) are spent/transferred *from* only; every such expense/transfer creates a credit (`credits.source_transaction_id`) via `insertOrdinaryTransaction`, and its payments replenish the account. Excluded from Total balance. See `docs/features/debts.md`.
 - Archive referenced accounts and categories instead of hard-deleting them. Signed entries: positive increases an account, negative decreases it.
 - Detailed rules: `docs/architecture.md` §10 and §12.
 

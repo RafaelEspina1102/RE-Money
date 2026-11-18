@@ -3,6 +3,7 @@ import { useMutation } from "@/shared/hooks/useMutation";
 
 import {
   createCredit,
+  createCreditPurchase,
   deleteCreditPayment,
   deleteCreditWithHistory,
   getCreditDetail,
@@ -20,6 +21,7 @@ export const useCreditForm = (id: number | null) =>
   useLiveData(() => (id === null ? null : getCreditForm(id)), [id]);
 
 export const useCreateCredit = () => useMutation(createCredit);
+export const useCreateCreditPurchase = () => useMutation(createCreditPurchase);
 export const useUpdateCredit = () => useMutation(updateCredit);
 export const useRecordCreditPayment = () => useMutation(recordCreditPayment);
 export const useDeleteCreditPayment = () => useMutation(deleteCreditPayment);

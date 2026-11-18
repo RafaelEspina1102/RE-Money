@@ -97,7 +97,7 @@ export function SettingsScreen({
           variant="secondary"
           onPress={() => router.push({ pathname: "/reset", params: { mode: "records" } })}
         />
-        <Muted>Keeps your accounts (set to 0), categories and recurrences. Erases records, budgets, debts, credits and savings.</Muted>
+        <Muted>Keeps your accounts (set to 0; credit accounts keep their limit), categories and recurrences. Erases records, budgets, debts, credits and savings.</Muted>
         <Button
           label="Reset everything"
           variant="danger"

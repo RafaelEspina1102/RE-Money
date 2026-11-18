@@ -11,6 +11,7 @@ import { useFormatMoney } from "./MoneyText";
 import { NegativeBalanceWarning } from "./NegativeBalanceWarning";
 import { SelectField, type SelectOption } from "./Pickers";
 import { isDirty, useDiscardGuard } from "@/shared/hooks/useDiscardGuard";
+import { addMonthsToLocalDate, formatLocalDate, todayLocalDate } from "@/shared/lib/dates";
 import { evaluateAmountExpression, minorToInput } from "@/shared/lib/money";
 import { font, radius, spacing, useAppTheme } from "@/shared/theme/theme";
 
@@ -95,6 +96,9 @@ export function EntryForm({
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
   const { currency: homeCurrency, lastAccountId } = useSettings();
+  // Credit accounts: spend or transfer from them only (owner rule 2026-11-19).
+  const isCredit = (id: number | null) => accounts.some((account) => account.id === id && account.kind === "credit");
+  const cashAccounts = accounts.filter((account) => account.kind !== "credit");
   // The keypad's decimals and symbol follow the amount's currency (JPY/KRW have none).
   const currency = amountCurrency ? { ...homeCurrency, ...amountCurrency } : homeCurrency;
   const formatMoney = useFormatMoney();
@@ -106,7 +110,7 @@ export function EntryForm({
   );
   const [accountId, setAccountId] = useState<number | null>(initial ? initial.accountId : startAccount);
   const [toAccountId, setToAccountId] = useState<number | null>(
-    initial?.toAccountId ?? (type === "transfer" ? (accounts.find((account) => account.id !== accountId)?.id ?? null) : null),
+    initial?.toAccountId ?? (type === "transfer" ? (cashAccounts.find((account) => account.id !== accountId)?.id ?? null) : null),
   );
   const [categoryId, setCategoryId] = useState<number | null>(initial?.categoryId ?? null);
   const [note, setNote] = useState(initial?.note ?? "");
@@ -130,8 +134,9 @@ export function EntryForm({
     if (next === type) return;
     setType(next);
     setCategoryId(null);
+    if (next === "income" && isCredit(accountId)) setAccountId(cashAccounts[0]?.id ?? null);
     if (next === "transfer" && toAccountId === null) {
-      setToAccountId(accounts.find((account) => account.id !== accountId)?.id ?? null);
+      setToAccountId(cashAccounts.find((account) => account.id !== accountId)?.id ?? null);
     }
   };
 
@@ -143,10 +148,14 @@ export function EntryForm({
   const accountOptions: SelectOption<number>[] = accounts.map((account) => ({
     value: account.id,
     label: account.name,
-    description: formatMoney(account.balanceMinor),
+    description:
+      account.kind === "credit" ? `Credit · ${formatMoney(account.balanceMinor)} available` : formatMoney(account.balanceMinor),
     icon: account.icon,
     color: account.color,
   }));
+  const cashOptions = accountOptions.filter((option) => !isCredit(option.value));
+  // A credit is created when money comes from a credit account (expense or transfer).
+  const createsCredit = type !== "income" && isCredit(accountId) && !initial;
   const categoryOptions: SelectOption<number>[] = categories.map((category) => ({
     value: category.id,
     label: category.name,
@@ -211,16 +220,21 @@ export function EntryForm({
               <SelectField
                 label="To"
                 value={toAccountId}
-                options={accountOptions.filter((option) => option.value !== accountId)}
+                options={cashOptions.filter((option) => option.value !== accountId)}
                 onChange={setToAccountId}
-                emptyMessage="Add a second account to transfer between accounts."
+                emptyMessage="Add a second regular account to transfer to. Credit accounts can't receive transfers."
               />
             </View>
           </View>
         ) : (
           <View style={styles.pickers}>
             <View style={styles.flex}>
-              <SelectField label="Account" value={accountId} options={accountOptions} onChange={setAccountId} />
+              <SelectField
+                label="Account"
+                value={accountId}
+                options={type === "income" ? cashOptions : accountOptions}
+                onChange={setAccountId}
+              />
             </View>
             <View style={styles.flex}>
               <SelectField
@@ -251,11 +265,27 @@ export function EntryForm({
           style={[styles.note, { color: colors.text, backgroundColor: colors.surfaceAlt }]}
         />
 
+        {createsCredit ? (
+          <View style={[styles.notice, { backgroundColor: colors.surfaceAlt }]}>
+            <Muted>
+              {extra
+                ? "Paid with a credit account: each repeat also adds a credit in Debt → Credit, due a month after it. Paying it there gives the credit back."
+                : `Paid with a credit account: this also adds a credit in Debt → Credit, due ${formatLocalDate(
+                    addMonthsToLocalDate(todayLocalDate(), 1),
+                    homeCurrency.locale,
+                  )}. Paying it there gives the credit back.`}
+            </Muted>
+          </View>
+        ) : null}
         {renderAmountAccessory ? <View style={styles.date}>{renderAmountAccessory(amountMinor)}</View> : null}
         {/* The balance warning compares home-currency amounts, so skip it for foreign amounts. */}
         {!amountCurrency && source && amountMinor && amountMinor > 0 ? (
           <View style={styles.date}>
-            <NegativeBalanceWarning accountName={source.name} resultMinor={source.balanceMinor + reclaimed - amountMinor} />
+            <NegativeBalanceWarning
+              accountName={source.name}
+              resultMinor={source.balanceMinor + reclaimed - amountMinor}
+              credit={source.kind === "credit"}
+            />
           </View>
         ) : null}
         <AmountDisplay expression={expression} tone={tone} currencyOverride={amountCurrency ?? undefined} />

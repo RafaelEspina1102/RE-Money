@@ -43,6 +43,13 @@
       "when": 1794965408943,
       "tag": "0005_recurrence_cycles",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795038928956,
+      "tag": "0006_credit_accounts",
+      "breakpoints": true
     }
   ]
 }

@@ -13,9 +13,15 @@ export function findCredit(ex: DbExecutor, id: number): CreditRow | undefined {
   return ex.select().from(credits).where(eq(credits.id, id)).get();
 }
 
+/** The credit a credit-account expense/transfer created, if any. */
+export function findCreditBySource(ex: DbExecutor, transactionId: number): CreditRow | undefined {
+  return ex.select().from(credits).where(eq(credits.sourceTransactionId, transactionId)).get();
+}
+
 export function insertCredit(
   ex: DbExecutor,
-  values: Pick<CreditRow, "name" | "icon" | "initialOwedMinor" | "dueDate" | "note">,
+  values: Pick<CreditRow, "name" | "icon" | "initialOwedMinor" | "dueDate" | "note"> &
+    Partial<Pick<CreditRow, "accountId" | "sourceTransactionId">>,
 ): number {
   const now = Date.now();
   return ex

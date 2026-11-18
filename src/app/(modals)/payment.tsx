@@ -8,7 +8,7 @@ import { useMovementFormValues } from "@/features/transactions/hooks/useTransact
 /** Pay/collect a debt or pay a credit; with `txId`, edit an existing payment. */
 export default function PaymentRoute() {
   const { id, kind, txId } = useLocalSearchParams<{ id?: string; kind: "debt" | "credit"; txId?: string }>();
-  const accounts = useAccountOptions();
+  const accounts = useAccountOptions("cash");
   const movement = useMovementFormValues(txId ? Number(txId) : null);
   if (txId && !movement.data) return null;
   const values = movement.data;

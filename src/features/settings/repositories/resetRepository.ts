@@ -6,7 +6,8 @@ import { getDefaultSettings } from "@/db/seed";
 
 /**
  * Removes every money record but keeps the setup: accounts (opening balance set
- * to 0, so every balance becomes 0) and categories. Budgets, debts, credits and
+ * to 0, so every balance becomes 0; credit accounts keep their limit, so they are
+ * fully available again) and categories. Budgets, debts, credits and
  * savings goals are removed because they belong to the old budgeting period.
  * Recurrences are kept: like categories they are setup (rent, salary), and they
  * continue from their next occurrence; already-created transactions are gone.
@@ -18,7 +19,7 @@ export function wipeRecordsKeepSetup(ex: DbExecutor): void {
   ex.run(sql`DELETE FROM debts`);
   ex.run(sql`DELETE FROM credits`);
   ex.run(sql`DELETE FROM savings_goals`);
-  ex.run(sql`UPDATE accounts SET opening_balance_minor = 0, updated_at = ${Date.now()}`);
+  ex.run(sql`UPDATE accounts SET opening_balance_minor = 0, updated_at = ${Date.now()} WHERE kind = 'cash'`);
   ex.run(sql`DELETE FROM app_settings WHERE key = 'last_account_id'`);
   // IDs are NOT restarted here: Undo puts the erased rows back with their old IDs,
   // so new records created after the reset must not reuse them.
