@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSettings } from "@/providers/SettingsProvider";
 import { Muted, SegmentedControl, TextField } from "@/shared/components/controls";
 import { DateField } from "@/shared/components/DateTimeField";
-import { SelectField } from "@/shared/components/Pickers";
 import {
   describeRule,
   END_OF_MONTH,
@@ -44,11 +43,77 @@ const ordinal = (day: number) => {
   return `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`;
 };
 
-/** Days 1..max plus "End of month". */
-const dayOptions = (max: number) => [
-  ...Array.from({ length: max }, (_, index) => ({ value: index + 1, label: ordinal(index + 1) })),
-  { value: END_OF_MONTH, label: "End of month (last day)" },
-];
+const SHORT_MONTHS = MONTH_NAMES.map((name) => name.slice(0, 3));
+
+/** Tap grid of days 1..max (calendar-style, 7 per row) plus "Last day". No scrolling. */
+function DayGrid({
+  label,
+  max,
+  value,
+  onChange,
+}: {
+  label: string;
+  max: number;
+  value: number | null;
+  onChange: (day: number) => void;
+}) {
+  const { colors } = useAppTheme();
+  const cell = (day: number, text: string, wide?: boolean) => {
+    const active = value === day;
+    return (
+      <Pressable
+        key={day}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+        accessibilityLabel={day === END_OF_MONTH ? "Last day of the month" : `Day ${day}`}
+        onPress={() => onChange(day)}
+        style={[
+          wide ? styles.wideCell : styles.dayCell,
+          { backgroundColor: active ? colors.primary : colors.surfaceAlt },
+        ]}
+      >
+        <Text style={{ color: active ? colors.onPrimary : colors.text, fontWeight: "700" }}>{text}</Text>
+      </Pressable>
+    );
+  };
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <Text style={[styles.label, { color: colors.textMuted }]}>{label}</Text>
+      <View style={styles.grid}>
+        {Array.from({ length: max }, (_, index) => cell(index + 1, String(index + 1)))}
+        {cell(END_OF_MONTH, "Last day", true)}
+      </View>
+    </View>
+  );
+}
+
+/** 4×3 tap grid of months. */
+function MonthGrid({ value, onChange }: { value: number | null; onChange: (month: number) => void }) {
+  const { colors } = useAppTheme();
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <Text style={[styles.label, { color: colors.textMuted }]}>Month</Text>
+      <View style={styles.grid}>
+        {SHORT_MONTHS.map((name, index) => {
+          const month = index + 1;
+          const active = value === month;
+          return (
+            <Pressable
+              key={month}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={MONTH_NAMES[index]}
+              onPress={() => onChange(month)}
+              style={[styles.monthCell, { backgroundColor: active ? colors.primary : colors.surfaceAlt }]}
+            >
+              <Text style={{ color: active ? colors.onPrimary : colors.text, fontWeight: "700" }}>{name}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
 
 /**
  * The required schedule (owner rules 2026-11-18): Daily / Weekly (weekday) /
@@ -118,36 +183,23 @@ export function RepeatFields({ value, onChange }: { value: RepeatValue; onChange
       ) : null}
 
       {value.cycle === "monthly" ? (
-        <SelectField
-          label="Day of the month"
-          value={value.monthDay}
-          options={dayOptions(31)}
-          onChange={(monthDay) => set({ monthDay })}
-          placeholder="Choose a day"
-        />
+        <DayGrid label="Day of the month" max={31} value={value.monthDay} onChange={(monthDay) => set({ monthDay })} />
       ) : null}
 
       {value.cycle === "yearly" ? (
-        <View style={styles.row}>
-          <View style={{ flex: 1 }}>
-            <SelectField
-              label="Month"
-              value={value.month}
-              options={MONTH_NAMES.map((name, index) => ({ value: index + 1, label: name }))}
-              onChange={(month) => set({ month })}
-              placeholder="Choose"
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <SelectField
-              label="Day"
-              value={value.monthDay}
-              options={dayOptions(maxDayInMonth)}
-              onChange={(monthDay) => set({ monthDay })}
-              placeholder="Choose"
-            />
-          </View>
-        </View>
+        <>
+          <MonthGrid
+            value={value.month}
+            onChange={(month) => {
+              // Drop a day the new month can't have (e.g. 31 → April) so it must be re-picked.
+              const max = new Date(2024, month, 0).getDate();
+              set({ month, monthDay: value.monthDay !== null && value.monthDay > max ? null : value.monthDay });
+            }}
+          />
+          {value.month !== null ? (
+            <DayGrid label="Day" max={maxDayInMonth} value={value.monthDay} onChange={(monthDay) => set({ monthDay })} />
+          ) : null}
+        </>
       ) : null}
 
       {(value.cycle === "monthly" || value.cycle === "yearly") && value.monthDay !== null && value.monthDay >= 29 ? (
@@ -179,6 +231,10 @@ const styles = StyleSheet.create({
   label: { fontSize: font.small, fontWeight: "600" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   chip: { minWidth: 44, minHeight: 40, paddingHorizontal: spacing.sm, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
-  row: { flexDirection: "row", gap: spacing.sm },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  // 7 per row: (100% − 6 gaps of 6px) / 7 ≈ 13%.
+  dayCell: { width: "13%", aspectRatio: 1, minHeight: 40, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
+  wideCell: { flexGrow: 1, minHeight: 40, paddingHorizontal: spacing.md, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
+  monthCell: { width: "23%", minHeight: 44, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
   summary: { fontSize: font.body, fontWeight: "700" },
 });

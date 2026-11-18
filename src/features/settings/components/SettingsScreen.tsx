@@ -97,15 +97,6 @@ export function SettingsScreen({ exchangeRatesSection }: { exchangeRatesSection?
         />
         <Muted>Erases all data and settings, like a fresh install.</Muted>
       </Card>
-      <SectionHeader title="About" />
-      <Card style={styles.card}>
-        <Text style={{ color: colors.text, fontSize: font.body, fontWeight: "700" }}>RE-Money</Text>
-        <Muted>
-          Everything is stored only on this phone in a local database. No account, no internet connection, and no data
-          leaves the device. Uninstalling the app deletes the data.
-        </Muted>
-        <Button label="Update history" variant="secondary" onPress={() => router.push("/update-history")} />
-      </Card>
     </ScrollView>
   );
 }

@@ -1,5 +1,5 @@
 /**
- * In-app update history (Settings → Update history), newest first.
+ * In-app update history (sidebar → About), newest first.
  *
  * Add an entry (and set its date) before every EAS build. Build 1, the first
  * installed build, is intentionally not listed (owner decision 2026-11-18).
@@ -23,6 +23,15 @@ export interface UpdateEntry {
 }
 
 export const UPDATE_HISTORY: UpdateEntry[] = [
+  {
+    version: "1.3.1",
+    build: 6,
+    date: "2026-11-18",
+    changes: [
+      { type: "improved", text: "Recurrences: pick the day of the month (and the month, for yearly) from a tap grid instead of a scrolling list." },
+      { type: "improved", text: "About and Update history moved out of Settings into their own page in the sidebar." },
+    ],
+  },
   {
     version: "1.3.0",
     build: 5,

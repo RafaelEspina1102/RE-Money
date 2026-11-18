@@ -10,17 +10,27 @@ import { type ChangeType, UPDATE_HISTORY } from "../updateHistory";
 
 const BADGE: Record<ChangeType, string> = { new: "New", improved: "Improved", fixed: "Fixed" };
 
-/** Settings → Update history: changes per version/build, newest first. */
-export function UpdateHistoryScreen() {
+/** Sidebar → About: what the app is, then the update history (newest first). */
+export function AboutScreen() {
   const { colors } = useAppTheme();
   const { currency } = useSettings();
   const installedBuild = Number(Constants.expoConfig?.android?.versionCode ?? 0);
   const badgeColor: Record<ChangeType, string> = { new: colors.primary, improved: colors.income, fixed: colors.warning };
   return (
     <ScrollView contentContainerStyle={styles.list}>
-      <Muted style={styles.intro}>
-        Version {Constants.expoConfig?.version ?? "?"} · build {installedBuild || "?"} installed.
-      </Muted>
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <Text style={[styles.title, { color: colors.text }]}>RE-Money</Text>
+        <Muted>
+          Version {Constants.expoConfig?.version ?? "?"} · build {installedBuild || "?"} installed.
+        </Muted>
+        <Muted>
+          Everything is stored only on this phone in a local database. No account, no internet connection, and no data
+          leaves the device. Uninstalling the app deletes the data.
+        </Muted>
+      </View>
+      <Text style={[styles.section, { color: colors.textMuted }]} accessibilityRole="header">
+        Update history
+      </Text>
       {UPDATE_HISTORY.map((entry) => (
         <View key={entry.build} style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.header}>
@@ -50,6 +60,7 @@ export function UpdateHistoryScreen() {
 const styles = StyleSheet.create({
   list: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
   intro: { textAlign: "center" },
+  section: { fontSize: font.small, fontWeight: "700", textTransform: "uppercase", marginTop: spacing.sm },
   card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: spacing.lg, gap: spacing.sm },
   header: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   title: { flex: 1, fontSize: font.title, fontWeight: "800" },
