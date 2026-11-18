@@ -6,6 +6,7 @@ import { DatabaseProvider } from "@/providers/DatabaseProvider";
 import { PeriodProvider } from "@/providers/PeriodProvider";
 import { UndoBar } from "@/features/trash/components/UndoBar";
 import { RecurrenceRunner } from "@/providers/RecurrenceRunner";
+import { ReminderNotifier } from "@/providers/ReminderNotifier";
 import { TrashPurger } from "@/providers/TrashPurger";
 import { SettingsProvider } from "@/providers/SettingsProvider";
 import { useAppTheme } from "@/shared/theme/theme";
@@ -81,6 +82,7 @@ export default function RootLayout() {
           <PeriodProvider>
             <RecurrenceRunner />
             <TrashPurger />
+            <ReminderNotifier />
             <RootStack />
             <UndoBar />
           </PeriodProvider>

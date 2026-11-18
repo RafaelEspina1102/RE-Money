@@ -6,8 +6,8 @@ import { runRecurrences } from "@/features/recurrences/services/recurrenceServic
 /**
  * Adds due recurring transactions when the app starts and whenever it returns
  * to the foreground, first downloading any exchange rates they need (at most
- * once a day for today's rates; only if the internet switch is on). There are no background jobs (offline app, no
- * notifications), so missed occurrences are caught up on the next open, as in
+ * once a day for today's rates; only if the internet switch is on). There are no background jobs (reminder
+ * notifications are scheduled alarms, not code), so missed occurrences are caught up on the next open, as in
  * MoneyWallet. Renders nothing.
  */
 export function RecurrenceRunner() {

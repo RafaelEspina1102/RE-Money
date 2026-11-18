@@ -24,6 +24,17 @@ export interface UpdateEntry {
 
 export const UPDATE_HISTORY: UpdateEntry[] = [
   {
+    version: "1.4.0",
+    build: 7,
+    date: null,
+    changes: [
+      { type: "new", text: "Notifications: a bell at the top right lists debts, credits, savings goals and recurrences whose date is coming up. A red dot means there's something new." },
+      { type: "new", text: "Choose how many days before each kind's deadline or target date to be reminded (Settings → Reminders, or in Notifications)." },
+      { type: "new", text: "Phone notifications for reminders, at 9:00 AM on the reminder day. Can be turned off." },
+      { type: "new", text: "Debts and credits that are due soon or overdue turn red, show how many days are left and give a little shake." },
+    ],
+  },
+  {
     version: "1.3.1",
     build: 6,
     date: "2026-11-18",

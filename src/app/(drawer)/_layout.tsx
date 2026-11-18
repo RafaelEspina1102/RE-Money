@@ -3,6 +3,7 @@ import { HandCoins, Home, Info, PiggyBank, Repeat, Settings, Trash2 } from "luci
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { NotificationTapHandler } from "@/features/notifications/components/NotificationTapHandler";
 import { font, radius, spacing, useAppTheme } from "@/shared/theme/theme";
 
 const ITEMS = [
@@ -47,18 +48,22 @@ function Sidebar({ state, navigation }: DrawerContentComponentProps) {
 
 export default function DrawerLayout() {
   return (
-    <Drawer
-      screenOptions={{ headerShown: false, drawerType: "front", swipeEdgeWidth: 32 }}
-      drawerContent={(props) => <Sidebar {...props} />}
-    >
-      <Drawer.Screen name="(tabs)" options={{ title: "Home" }} />
-      <Drawer.Screen name="debts" options={{ title: "Debt" }} />
-      <Drawer.Screen name="recurrences" options={{ title: "Recurrences" }} />
-      <Drawer.Screen name="savings" options={{ title: "Savings" }} />
-      <Drawer.Screen name="recently-deleted" options={{ title: "Recently deleted" }} />
-      <Drawer.Screen name="settings" options={{ title: "Settings" }} />
-      <Drawer.Screen name="about" options={{ title: "About" }} />
-    </Drawer>
+    <>
+      <NotificationTapHandler />
+      <Drawer
+        screenOptions={{ headerShown: false, drawerType: "front", swipeEdgeWidth: 32 }}
+        drawerContent={(props) => <Sidebar {...props} />}
+      >
+        <Drawer.Screen name="(tabs)" options={{ title: "Home" }} />
+        <Drawer.Screen name="debts" options={{ title: "Debt" }} />
+        <Drawer.Screen name="recurrences" options={{ title: "Recurrences" }} />
+        <Drawer.Screen name="savings" options={{ title: "Savings" }} />
+        <Drawer.Screen name="recently-deleted" options={{ title: "Recently deleted" }} />
+        <Drawer.Screen name="settings" options={{ title: "Settings" }} />
+        <Drawer.Screen name="about" options={{ title: "About" }} />
+        <Drawer.Screen name="notifications" options={{ title: "Notifications" }} />
+      </Drawer>
+    </>
   );
 }
 

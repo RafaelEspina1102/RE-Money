@@ -44,7 +44,7 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
 - `src/features/transactions/repositories/ledgerRepository.ts` — the only code that writes
   `transactions` + `transaction_entries`. Debts, credits and savings services call it inside their own
   transaction.
-- `src/app/` — routes: `(drawer)/(tabs)/*` (5 tabs), `(drawer)/{debts,savings,settings}`, `(modals)/*`.
+- `src/app/` — routes: `(drawer)/(tabs)/*` (5 tabs), `(drawer)/{debts,savings,recurrences,recently-deleted,settings,about,notifications}`, `(modals)/*`.
   Every screen/modal route exports `ErrorBoundary` (`src/shared/components/ErrorFallback.tsx`); the root
   layout exports the app-level one.
 - `src/db/diagnostics.ts` — read-only ledger integrity checks; logged at startup in dev, and enforced
@@ -59,6 +59,12 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
   first; `restoreFromTrash` re-inserts with the same IDs and re-checks integrity. `UndoBar` watches the bin.
 - `src/features/settings/{repositories/resetRepository,services/resetService}.ts` + `(modals)/reset.tsx`
   — Start over: `records` (keep accounts at 0 + categories) or `everything` (fresh install).
+- `src/features/notifications/**` + `src/providers/ReminderNotifier.tsx` — deadline reminders. `reminderService`
+  derives them (debts, credits, running savings goals, recurrences' next date) against per-kind reminder days in
+  `app_settings` (`reminder_days_*`, `reminder_phone`); `reminders_seen` drives the bell's red dot, and
+  `reminder_push_log` stops phone notifications repeating. `phoneNotifications.ts` is the only `expo-notifications`
+  code (local scheduling, 9:00 on the reminder day). `NotificationBell` lives in `AppHeader`; `ObligationRow` turns
+  red and shakes inside the window (`src/shared/lib/reminders.ts`).
 - `src/db/migrate.ts` — throws `MigrationError` (from/to version, failed tag, error ID) for the
   recovery screen in `DatabaseProvider`.
 - `src/shared/hooks/useDiscardGuard.ts` — "Discard changes?" for every form; call `leave()` after save.

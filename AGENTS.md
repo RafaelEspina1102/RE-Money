@@ -15,10 +15,11 @@
 - `npm run start` / `npm run android` start the Metro dev server, not a native build.
 - `npx expo run:android` creates a development build on a device/emulator (needs Java 17 + Android SDK; not installed in this WSL).
 - Installable APK: `npx eas-cli@latest build -p android --profile preview` (EAS cloud, project `@shogunex/RE-Money`). `production` profile makes an AAB for the Play Store. Expo stores the signing keystore; never regenerate it or existing installs can't update.
-- `eas.json` uses `appVersionSource: local`: bump `expo.android.versionCode` in `app.json` before every build you install over an older one.
-- Before every EAS build, update `src/features/settings/updateHistory.ts` (sidebar → About → Update history): make sure the entry for the new build number lists its changes and set its `date`. Build 1 is intentionally not listed.
-- Only build with EAS when the owner explicitly asks.
-- Versioning (`expo.version` in `app.json`, owner rule): small changes/fixes → bump the patch (1.0.0 → 1.0.1); a significant new feature (e.g. recurrences, foreign currencies) → bump the minor and reset the patch (1.0.x → 1.1.0). Set it before each build, and use the same version in the update-history entry. `versionCode` still increases by 1 every build.
+- Release rules (owner, binding):
+  1. **Never build with EAS unless the owner explicitly asks for a build** in that message. Finishing a change, a version bump, or an earlier build request is not permission.
+  2. **Every user-visible change goes in the update history** (`src/features/settings/updateHistory.ts`, shown in sidebar → About), recorded in the same task that makes the change. If the newest entry is already dated (built), add a new top entry for the next build (next version, `versionCode` + 1, `date: null`) and list the change there; otherwise add it to the existing undated entry. Build 1 is intentionally not listed.
+  3. **Change the version on every EAS build.** Before building: bump `expo.version` and increase `expo.android.versionCode` by 1 in `app.json` (`eas.json` uses `appVersionSource: local`), make the top update-history entry use the same version and build number, and set its `date` to the build day.
+- Versioning (`expo.version`): small changes/fixes → bump the patch (1.0.0 → 1.0.1); a significant new feature (e.g. recurrences, foreign currencies) → bump the minor and reset the patch (1.0.x → 1.1.0).
 - `npx expo-doctor`
 - `npm run db:generate` / `npm run db:check` (drizzle-kit)
 - No Jest/test script is configured yet; do not claim tests pass.
@@ -51,6 +52,6 @@
 - TypeScript is strict; alias `@/*` maps to `src/*`.
 - Expo SDK 58 pins React Native 0.88 and React 19.3. Verify Expo APIs against `https://docs.expo.dev/versions/v58.0.0/` and `https://docs.expo.dev/llms.txt`; do not answer from memory.
 - Do not create or hand-edit `ios/` or `android/`; they are generated (CNG). Configure native behavior in `app.json` and config plugins.
-- Add feature dependencies only when needed, via `npx expo install`. Installed for features: `react-native-svg` (charts are hand-drawn), `@react-native-community/datetimepicker`, `@react-navigation/drawer`, `lucide-react-native`, `expo-file-system`, `expo-sharing`, `expo-document-picker` (backup). No chart, state, form, or test libraries.
+- Add feature dependencies only when needed, via `npx expo install`. Installed for features: `react-native-svg` (charts are hand-drawn), `@react-native-community/datetimepicker`, `@react-navigation/drawer`, `lucide-react-native`, `expo-file-system`, `expo-sharing`, `expo-document-picker` (backup), `expo-notifications` (local reminder notifications only; never request push tokens). No chart, state, form, or test libraries.
 - `npm run reset-project` is stale (`scripts/reset-project.js` was removed); do not run it.
 - `app.json`: `android.package` is `com.rafael.remoney` (permanent — changing it makes a different app and loses on-device data), `versionCode` must increase on every installed build, `allowBackup: false` (ADR-016).

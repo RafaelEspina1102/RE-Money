@@ -10,8 +10,10 @@ import { spacing, useAppTheme } from "@/shared/theme/theme";
 import { useDebtsList } from "../hooks/useDebts";
 import type { DebtView } from "../services/debtService";
 import { ObligationRow } from "@/shared/components/ObligationRow";
+import { useSettings } from "@/providers/SettingsProvider";
 
 function DebtList({ debts }: { debts: DebtView[] }) {
+  const remindDays = useSettings().reminders.days.debt;
   return (
     <>
       {debts.map((debt) => (
@@ -25,6 +27,8 @@ function DebtList({ debts }: { debts: DebtView[] }) {
           outstandingMinor={debt.outstandingMinor}
           dueDate={debt.dueDate}
           overdue={debt.overdue}
+          remindDays={remindDays}
+          watch={!debt.archived}
           overpaidMinor={debt.overpaidMinor}
           tone={debt.direction === "borrowed" ? "expense" : "income"}
           actionLabel={debt.archived ? null : debt.direction === "borrowed" ? "Pay" : "Collect"}

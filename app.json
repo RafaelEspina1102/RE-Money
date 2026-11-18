@@ -40,7 +40,14 @@
       "@react-native-community/datetimepicker",
       "expo-status-bar",
       "expo-web-browser",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#1E6FD9"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

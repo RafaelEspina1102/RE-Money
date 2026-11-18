@@ -4,9 +4,10 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { NotificationBell } from "@/features/notifications/components/NotificationBell";
 import { font, spacing, useAppTheme } from "@/shared/theme/theme";
 
-/** The shared top bar: ☰ opens the sidebar, then "RE-Money" (architecture §6.7). */
+/** The shared top bar: ☰ opens the sidebar, then "RE-Money"; the notification bell sits on the far right (architecture §6.7). */
 export function AppHeader({
   title = "RE-Money",
   subtitle,
@@ -40,7 +41,10 @@ export function AppHeader({
         {title}
       </Text>
       {subtitle ? <Text style={[styles.subtitle, { color: colors.textMuted }]}>{subtitle}</Text> : null}
-      <View style={styles.right}>{right}</View>
+      <View style={styles.right}>
+        {right}
+        <NotificationBell />
+      </View>
     </View>
   );
 }

@@ -8,6 +8,18 @@ export type ThemePreference = "system" | "light" | "dark";
 
 export type FirstDayOfWeek = 0 | 1;
 
+export type ReminderKind = "debt" | "credit" | "savings" | "recurrence";
+
+/** Most days ahead a reminder can be set. */
+export const MAX_REMINDER_DAYS = 60;
+
+export interface ReminderPrefs {
+  /** Days before the date to start reminding (0 = on the day); null = off. */
+  days: Record<ReminderKind, number | null>;
+  /** Also show reminders as phone notifications. */
+  phone: boolean;
+}
+
 export interface AppSettings {
   currency: CurrencyFormat;
   theme: ThemePreference;
@@ -15,6 +27,7 @@ export interface AppSettings {
   firstDayOfWeek: FirstDayOfWeek;
   /** Account last used in the + screen; pre-selected next time. Category is not remembered. */
   lastAccountId: number | null;
+  reminders: ReminderPrefs;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -22,7 +35,25 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: "system",
   firstDayOfWeek: 1,
   lastAccountId: null,
+  reminders: {
+    days: { debt: 3, credit: 3, savings: 7, recurrence: 1 },
+    phone: true,
+  },
 };
+
+const REMINDER_KEYS: Record<ReminderKind, string> = {
+  debt: "reminder_days_debt",
+  credit: "reminder_days_credit",
+  savings: "reminder_days_savings",
+  recurrence: "reminder_days_recurrence",
+};
+
+function parseReminderDays(raw: string | undefined, fallback: number | null): number | null {
+  if (raw === undefined) return fallback;
+  if (raw === "off") return null;
+  const days = Number(raw);
+  return Number.isInteger(days) && days >= 0 && days <= MAX_REMINDER_DAYS ? days : fallback;
+}
 
 /** Locales offered in Settings. Formatting only; amounts are never converted. */
 export const LOCALE_OPTIONS = [
@@ -56,6 +87,15 @@ export function getSettings(): AppSettings {
     theme: theme === "light" || theme === "dark" ? theme : "system",
     firstDayOfWeek: raw.first_day_of_week === "0" ? 0 : 1,
     lastAccountId: Number.isSafeInteger(Number(raw.last_account_id)) && raw.last_account_id ? Number(raw.last_account_id) : null,
+    reminders: {
+      days: {
+        debt: parseReminderDays(raw[REMINDER_KEYS.debt], DEFAULT_SETTINGS.reminders.days.debt),
+        credit: parseReminderDays(raw[REMINDER_KEYS.credit], DEFAULT_SETTINGS.reminders.days.credit),
+        savings: parseReminderDays(raw[REMINDER_KEYS.savings], DEFAULT_SETTINGS.reminders.days.savings),
+        recurrence: parseReminderDays(raw[REMINDER_KEYS.recurrence], DEFAULT_SETTINGS.reminders.days.recurrence),
+      },
+      phone: raw.reminder_phone === undefined ? DEFAULT_SETTINGS.reminders.phone : raw.reminder_phone === "true",
+    },
   };
 }
 
@@ -89,5 +129,24 @@ export async function updateSettings(update: SettingsUpdate): Promise<void> {
     if (update.firstDayOfWeek !== undefined) writeSetting(tx, "first_day_of_week", String(update.firstDayOfWeek));
     if (symbol !== undefined) writeSetting(tx, "currency_symbol", symbol);
     if (update.theme !== undefined) writeSetting(tx, "theme", update.theme);
+  });
+}
+
+export interface ReminderSettingsUpdate {
+  days?: Partial<Record<ReminderKind, number | null>>;
+  phone?: boolean;
+}
+
+export async function updateReminderSettings(update: ReminderSettingsUpdate): Promise<void> {
+  const days = Object.entries(update.days ?? {}) as [ReminderKind, number | null][];
+  for (const [kind, value] of days) {
+    if (!(kind in REMINDER_KEYS)) throw validationError("Unknown reminder type.", "kind");
+    if (value !== null && (!Number.isInteger(value) || value < 0 || value > MAX_REMINDER_DAYS)) {
+      throw validationError(`Reminder days must be 0–${MAX_REMINDER_DAYS}.`, "days");
+    }
+  }
+  return runWrite((tx) => {
+    for (const [kind, value] of days) writeSetting(tx, REMINDER_KEYS[kind], value === null ? "off" : String(value));
+    if (update.phone !== undefined) writeSetting(tx, "reminder_phone", String(update.phone));
   });
 }

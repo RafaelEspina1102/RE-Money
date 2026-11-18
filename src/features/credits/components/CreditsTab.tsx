@@ -4,6 +4,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { ObligationRow } from "@/shared/components/ObligationRow";
+import { useSettings } from "@/providers/SettingsProvider";
 import { Button, EmptyState, SectionHeader } from "@/shared/components/controls";
 import { SummaryStats } from "@/shared/components/SummaryStats";
 import { spacing, useAppTheme } from "@/shared/theme/theme";
@@ -12,6 +13,7 @@ import { useCreditsList } from "../hooks/useCredits";
 import type { CreditView } from "../services/creditService";
 
 function CreditList({ credits }: { credits: CreditView[] }) {
+  const remindDays = useSettings().reminders.days.credit;
   return (
     <>
       {credits.map((credit) => (
@@ -25,6 +27,8 @@ function CreditList({ credits }: { credits: CreditView[] }) {
           outstandingMinor={credit.outstandingMinor}
           dueDate={credit.dueDate}
           overdue={credit.overdue}
+          remindDays={remindDays}
+          watch={!credit.archived}
           tone="expense"
           actionLabel={credit.archived ? null : "Pay"}
           onAction={() => router.push({ pathname: "/payment", params: { kind: "credit", id: String(credit.id) } })}

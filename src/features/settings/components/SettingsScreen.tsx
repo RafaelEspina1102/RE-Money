@@ -13,8 +13,14 @@ import { useUpdateSettings } from "../hooks/useSettingsMutations";
 import { type FirstDayOfWeek, LOCALE_OPTIONS, type ThemePreference } from "../services/settingsService";
 import { BackupSection } from "./BackupSection";
 
-/** `exchangeRatesSection` comes from the exchange-rates feature, composed by the route. */
-export function SettingsScreen({ exchangeRatesSection }: { exchangeRatesSection?: React.ReactNode }) {
+/** `exchangeRatesSection` and `remindersSection` come from their features, composed by the route. */
+export function SettingsScreen({
+  exchangeRatesSection,
+  remindersSection,
+}: {
+  exchangeRatesSection?: React.ReactNode;
+  remindersSection?: React.ReactNode;
+}) {
   const settings = useSettings();
   const { colors } = useAppTheme();
   const formatMoney = useFormatMoney();
@@ -77,6 +83,8 @@ export function SettingsScreen({ exchangeRatesSection }: { exchangeRatesSection?
           onChange={(theme) => void save.mutate({ theme })}
         />
       </Card>
+      <SectionHeader title="Reminders" />
+      {remindersSection}
       <SectionHeader title="Exchange rates" />
       {exchangeRatesSection}
       <SectionHeader title="Backup and restore" />

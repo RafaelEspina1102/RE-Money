@@ -133,7 +133,7 @@ The following are not part of the requirements and must not be invented without 
 - Split transactions across multiple categories.
 - ~~Recurring transactions.~~ Added 2026-11-15 at the owner's request, following MoneyWallet: see [`features/recurrences.md`](./features/recurrences.md).
 - Attachments or receipt photos.
-- Notifications or reminders.
+- ~~Notifications or reminders.~~ Added 2026-11-19 at the owner's request: deadline/target-date reminders for debts, credits, savings goals and recurrences (bell + Notifications screen, red dot for new ones, optional local phone notifications via `expo-notifications`, red/shaking debt and credit cards inside the reminder window). Reminders are derived from data, never stored; only "seen" keys and a push log live in `app_settings`. Local only: no push server, token, or network. Code: `src/features/notifications/`, `src/providers/ReminderNotifier.tsx`.
 - App lock, biometrics, or database encryption (SQLCipher is discussed as a future option).
 - Analytics, telemetry, or crash reporting that requires network access.
 
