@@ -4,6 +4,7 @@ import { useMutation } from "@/shared/hooks/useMutation";
 import { getAllTimeSummary } from "../../transactions/services/recordsService";
 import {
   createAccount,
+  moveAccount,
   deleteOrArchiveAccount,
   getAccountForm,
   getAccountOptions,
@@ -22,3 +23,4 @@ export const useCreateAccount = () => useMutation(createAccount);
 export const useUpdateAccount = () => useMutation(updateAccount);
 export const useDeleteOrArchiveAccount = () => useMutation(deleteOrArchiveAccount);
 export const useRestoreAccount = () => useMutation(restoreAccount);
+export const useMoveAccount = () => useMutation(moveAccount);

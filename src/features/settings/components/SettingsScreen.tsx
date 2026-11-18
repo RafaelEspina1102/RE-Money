@@ -104,6 +104,7 @@ export function SettingsScreen({ exchangeRatesSection }: { exchangeRatesSection?
           Everything is stored only on this phone in a local database. No account, no internet connection, and no data
           leaves the device. Uninstalling the app deletes the data.
         </Muted>
+        <Button label="Update history" variant="secondary" onPress={() => router.push("/update-history")} />
       </Card>
     </ScrollView>
   );

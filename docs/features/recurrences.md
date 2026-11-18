@@ -19,8 +19,8 @@
 | Aspect | RE-Money behaviour | Same as MoneyWallet? |
 |---|---|---|
 | Where | Sidebar → **Recurrences**, with **Transactions** (income/expense) and **Transfer** tabs. | Yes (two lists). |
-| Form | The same screen as the + button (account, category or From/To, note, calculator, date), plus a **required** "Repeats": every N days, monthly, or yearly. The date is the **first occurrence**. Optional end date. | Yes, simplified rule set (no weekly, no "after N times"). |
-| Monthly / yearly | Same day of month as the first occurrence, clamped to the month's last day (31st → 30th/28th; Feb 29 → Feb 28). Time of day is kept. | Yes. |
+| Form | The same screen as the + button (account, category or From/To, note, calculator, date), plus a **required** "Repeats": **Daily**, **Weekly** (pick the weekday), **Monthly** (pick a day 1–31 or *End of month*) or **Yearly** (pick a month and a day, or end of month), each **every N** days/weeks/months/years (owner rules 2026-11-18). The date is **Starts on**: the first occurrence is the first matching day on or after it, at that time. Optional end date. | Yes (MoneyWallet: daily/weekly/monthly/yearly with an interval); no "after N times" end. |
+| Monthly / yearly | On the chosen day; a day the month doesn't have (e.g. 31 in April, 29–31 in February) uses the month's last day. *End of month* always uses the last day. Time of day is kept. | Yes. |
 | Creating occurrences | When the app opens and whenever it returns to the foreground, every due occurrence (date and time ≤ now) is created, catching up missed ones. Saving a recurrence whose first date is today or earlier creates those right away. No background jobs. | Yes, but triggered by app open instead of an alarm. |
 | Created transactions | Ordinary income/expense/transfer: they count in Records, Analysis, Budget and balances, can be edited or deleted individually, and show a repeat icon. Deleting one does not re-create it. | Yes. |
 | Editing a recurrence | Changes apply to future occurrences only. The schedule continues after the last occurrence already created, so nothing is created twice. Type can't change. | Yes. |
@@ -31,7 +31,8 @@
 ## Data
 
 - `recurrences` table: `type`, `amount_minor`, `account_id`, `to_account_id`, `category_id`, `note`,
-  `frequency` (`days`/`monthly`/`yearly`), `interval_days`, `start_at`, `end_date`, `last_occurrence_at`
+  `frequency` (`daily`/`weekly`/`monthly`/`yearly`), `interval_count`, `weekday` (0 = Sun), `month_day`
+  (1–31, −1 = end of month), `month` (1–12), `start_at`, `end_date`, `last_occurrence_at`
   (schedule state, not a cached total). CHECK constraints mirror the transaction link rules.
 - `transactions.recurrence_id` → `recurrences.id` `ON DELETE SET NULL`.
 - Each generated transaction has idempotency key `recurrence:<id>:<occurrence ms>`, so a repeated run
@@ -114,3 +115,13 @@ Requests carry only currency codes and a date. No user data leaves the device.
   Settings → Exchange rates, `(modals)/exchange-rate.tsx` for a manual rate.
 - **Tests:** conversion maths (JPY/KRW 0 decimals), occurrence-date rate selection, offline fallback,
   hold-when-no-rate, and no network call inside a write transaction.
+
+## Rule change (migration 0005, 2026-11-18)
+
+`0005_recurrence_cycles.sql` is **hand-written**: SQLite can't alter CHECK constraints, so the table is
+rebuilt. drizzle-kit's generated version copied columns that didn't exist yet and relied on
+`PRAGMA foreign_keys=OFF` (a no-op inside the migration transaction), so `DROP TABLE` would have cleared
+every `transactions.recurrence_id`. The hand-written version saves those links in a temp table and
+restores them, and converts old rules (every N days → daily every N; monthly/yearly → on the start date's
+day/month). `src/db/tables.ts` `upgradeLegacyRecurrenceRow` does the same for rows restored from older
+backups or Recently deleted. Upgrade-tested with existing linked records.

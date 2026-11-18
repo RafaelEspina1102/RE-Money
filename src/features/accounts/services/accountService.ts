@@ -14,8 +14,10 @@ import {
   insertAccount,
   isActiveAccountNameTaken,
   listAccounts,
+  setAccountSortOrder,
   updateAccountRow,
 } from "../repositories/accountRepository";
+import { type MoveDirection, moveInList } from "@/shared/lib/reorder";
 import { captureToTrash, snapshotRows } from "../../trash/services/trashService";
 import { sql } from "drizzle-orm";
 
@@ -177,5 +179,20 @@ export async function restoreAccount(id: number): Promise<void> {
       throw validationError("Another active account already uses this name. Rename it first.");
     }
     updateAccountRow(tx, id, { archivedAt: null });
+  });
+}
+
+/**
+ * Moves an active account one place up or down in the Accounts tab (and in
+ * every account picker). The active list is renumbered 1..n.
+ */
+export async function moveAccount(id: number, direction: MoveDirection): Promise<void> {
+  return runWrite((tx) => {
+    const ids = listAccounts(tx)
+      .filter((row) => row.archivedAt === null)
+      .map((row) => row.id);
+    const next = moveInList(ids, id, direction);
+    if (!next) return;
+    next.forEach((accountId, index) => setAccountSortOrder(tx, accountId, index + 1));
   });
 }

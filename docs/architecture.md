@@ -1641,7 +1641,7 @@ Services are plain functions, not classes. Repositories are plain objects or fun
 | Services | `createAccount`, `updateAccount`, `deleteOrArchiveAccount`, `getAccountBalances`, `getAccountsSummary`. |
 | Repositories | `accountRepository` (CRUD, list, archive), `entryRepository`/shared ledger query for balances. |
 | Tables | `accounts`, `transaction_entries`, `transactions`. |
-| Business rules | Name required and unique among active accounts; the add form pre-fills `Untitled` and an opening balance of `0`; opening balance integer; new accounts start active; delete only if no entries, otherwise archive; archived accounts stay in historical balances but are hidden from pickers; opening balance stays editable after transactions exist (owner decision 2026-11-15) and every derived balance from `opened_on` updates; a negative balance is allowed but flagged in the Accounts list and in forms. |
+| Business rules | Name required and unique among active accounts; order set by the user in Arrange mode (`sort_order`, also used by pickers); the add form pre-fills `Untitled` and an opening balance of `0`; opening balance integer; new accounts start active; delete only if no entries, otherwise archive; archived accounts stay in historical balances but are hidden from pickers; opening balance stays editable after transactions exist (owner decision 2026-11-15) and every derived balance from `opened_on` updates; a negative balance is allowed but flagged in the Accounts list and in forms. |
 | Dependencies | Transactions feature's ledger queries for balances; no dependency on UI. |
 
 The Accounts header shows:

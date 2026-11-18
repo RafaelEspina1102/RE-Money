@@ -53,3 +53,7 @@ export function updateAccountRow(
 export function deleteAccountRow(ex: DbExecutor, id: number): void {
   ex.delete(accounts).where(eq(accounts.id, id)).run();
 }
+
+export function setAccountSortOrder(ex: DbExecutor, id: number, sortOrder: number): void {
+  ex.update(accounts).set({ sortOrder, updatedAt: Date.now() }).where(eq(accounts.id, id)).run();
+}

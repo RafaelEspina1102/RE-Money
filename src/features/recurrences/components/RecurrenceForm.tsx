@@ -41,8 +41,11 @@ export function RecurrenceForm({
   const [currencyCode, setCurrencyCode] = useState<string | null>(initialCurrency);
   const foreign = findForeignCurrency(currencyCode);
   const [initialRepeat] = useState<RepeatValue>(() => ({
-    frequency: initial?.frequency ?? null,
-    intervalText: initial?.intervalDays ? String(initial.intervalDays) : "",
+    cycle: initial?.cycle ?? null,
+    intervalText: String(initial?.interval ?? 1),
+    weekday: initial?.weekday ?? null,
+    monthDay: initial?.monthDay ?? null,
+    month: initial?.month ?? null,
     endDate: initial?.endDate ?? null,
   }));
   const [repeat, setRepeat] = useState<RepeatValue>(initialRepeat);
@@ -88,7 +91,7 @@ export function RecurrenceForm({
       expenseCategories={expenseCategories}
       allowedTypes={transfer ? ["transfer"] : ["income", "expense"]}
       typeLocked={initial !== null}
-      dateLabel="First occurrence"
+      dateLabel="Starts on"
       amountCurrency={foreign ? { symbol: `${foreign.code} `, exponent: foreign.exponent } : null}
       renderAmountAccessory={
         transfer ? undefined : (amountMinor) => <CurrencyPicker value={currencyCode} onChange={setCurrencyCode} amountMinor={amountMinor} />
@@ -120,8 +123,11 @@ export function RecurrenceForm({
           categoryId: values.categoryId,
           note: values.note,
           startAt: values.occurredAt,
-          frequency: repeat.frequency,
-          intervalDays: repeat.frequency === "days" ? parseInterval(repeat.intervalText) : null,
+          cycle: repeat.cycle,
+          interval: parseInterval(repeat.intervalText),
+          weekday: repeat.cycle === "weekly" ? repeat.weekday : null,
+          monthDay: repeat.cycle === "monthly" || repeat.cycle === "yearly" ? repeat.monthDay : null,
+          month: repeat.cycle === "yearly" ? repeat.month : null,
           endDate: repeat.endDate,
           currencyCode: transfer ? null : currencyCode,
         };

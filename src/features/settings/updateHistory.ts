@@ -1,0 +1,68 @@
+/**
+ * In-app update history (Settings → Update history), newest first.
+ *
+ * Add an entry (and set its date) before every EAS build. Build 1, the first
+ * installed build, is intentionally not listed (owner decision 2026-11-18).
+ *
+ * Versioning (owner decision 2026-11-18): small changes and fixes bump the last
+ * number (1.0.0 → 1.0.1); a significant new feature (like recurrences or foreign
+ * currencies) bumps the middle number (1.0.x → 1.1.0). Builds 2–4 were released
+ * before this rule (Android reported them as 1.0.0) and were relabelled here
+ * under it at the owner's request.
+ */
+
+export type ChangeType = "new" | "improved" | "fixed";
+
+export interface UpdateEntry {
+  version: string;
+  /** Android `versionCode` from app.json. */
+  build: number;
+  /** `YYYY-MM-DD` the build was made; null until it is built. */
+  date: string | null;
+  changes: { type: ChangeType; text: string }[];
+}
+
+export const UPDATE_HISTORY: UpdateEntry[] = [
+  {
+    version: "1.3.0",
+    build: 5,
+    date: "2026-11-18",
+    changes: [
+      { type: "new", text: "Recurrences repeat Daily, Weekly (pick the weekday), Monthly (pick a day or End of month) or Yearly (pick a month and day, or end of month)." },
+      { type: "new", text: "Recurrences can repeat every N days, weeks, months or years, e.g. every 3 weeks on Monday." },
+      { type: "new", text: "Accounts and Categories can be arranged: tap Arrange, then use ↑ ↓. Pickers and Budget follow your order." },
+      { type: "new", text: "Motorcycle icon for categories." },
+      { type: "new", text: "Update history in Settings (this page)." },
+    ],
+  },
+  {
+    version: "1.2.0",
+    build: 4,
+    date: "2026-11-16",
+    changes: [
+      { type: "new", text: "Undo bar after any delete." },
+      { type: "new", text: "Recently deleted in the sidebar: deleted items stay for 2 days with Restore, Delete now and Empty bin." },
+      { type: "new", text: "Reset records only can be undone for 2 days." },
+      { type: "improved", text: "Debts: you can pay or collect more than what's owed (e.g. interest); the extra is shown, and Pay/Collect stays available after settling." },
+      { type: "improved", text: "Debts and credits are ordered by nearest deadline, then lowest amount left." },
+      { type: "improved", text: "\"Expiration date\" is now called \"Deadline\" for debts and credits." },
+    ],
+  },
+  {
+    version: "1.1.0",
+    build: 3,
+    date: "2026-11-15",
+    changes: [
+      { type: "new", text: "Recurrences in the sidebar, with Transactions and Transfer tabs: repeat every N days, monthly or yearly, with an optional end date. Due ones are added automatically when you open the app." },
+      { type: "new", text: "Foreign-currency recurrences (USD, EUR, JPY, GBP, AUD, SGD, HKD, KRW, CNY, CAD), converted at each occurrence date's exchange rate." },
+      { type: "new", text: "Settings → Exchange rates: daily rate updates (can be turned off), Update now, and manual rates." },
+      { type: "new", text: "Settings → Start over: reset records only (keeps accounts at 0 and categories) or reset everything." },
+    ],
+  },
+  {
+    version: "1.0.1",
+    build: 2,
+    date: "2026-11-15",
+    changes: [{ type: "fixed", text: "\"Discard changes?\" kept reappearing when cancelling a form; Discard now closes the form." }],
+  },
+];

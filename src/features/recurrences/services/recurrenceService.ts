@@ -4,9 +4,10 @@ import { toLocalDate } from "@/shared/lib/dates";
 import { invalidStateError, notFoundError, validationError } from "@/shared/lib/errors";
 import {
   describeRule,
-  MAX_INTERVAL_DAYS,
+  END_OF_MONTH,
+  MAX_INTERVAL,
   nextOccurrenceAfter,
-  type RecurrenceFrequency,
+  type RecurrenceCycle,
   type RecurrenceRule,
 } from "@/shared/lib/recurrence";
 import { optionalLocalDate } from "@/shared/lib/validation";
@@ -45,9 +46,12 @@ import { sql } from "drizzle-orm";
 /** Safety cap per run so a mistaken "every day since 1990" can't freeze the app. */
 const MAX_OCCURRENCES_PER_RUN = 1000;
 
-const ruleOf = (row: Pick<RecurrenceRow, "frequency" | "intervalDays">): RecurrenceRule => ({
-  frequency: row.frequency,
-  intervalDays: row.intervalDays,
+const ruleOf = (row: Pick<RecurrenceRow, "frequency" | "intervalCount" | "weekday" | "monthDay" | "month">): RecurrenceRule => ({
+  cycle: row.frequency,
+  interval: row.intervalCount,
+  weekday: row.weekday,
+  monthDay: row.monthDay,
+  month: row.month,
 });
 
 /** Next occurrence still to be created, or null when the end date has passed. */
@@ -310,8 +314,11 @@ export interface RecurrenceForm {
   toAccountId: number | null;
   categoryId: number | null;
   note: string;
-  frequency: RecurrenceFrequency;
-  intervalDays: number | null;
+  cycle: RecurrenceCycle;
+  interval: number;
+  weekday: number | null;
+  monthDay: number | null;
+  month: number | null;
   startAt: number;
   endDate: string | null;
   lastOccurrenceAt: number | null;
@@ -329,8 +336,11 @@ export function getRecurrenceForm(id: number): RecurrenceForm {
     toAccountId: row.toAccountId,
     categoryId: row.categoryId,
     note: row.note ?? "",
-    frequency: row.frequency,
-    intervalDays: row.intervalDays,
+    cycle: row.frequency,
+    interval: row.intervalCount,
+    weekday: row.weekday,
+    monthDay: row.monthDay,
+    month: row.month,
     startAt: row.startAt,
     endDate: row.endDate,
     lastOccurrenceAt: row.lastOccurrenceAt,
@@ -341,10 +351,17 @@ export function getRecurrenceForm(id: number): RecurrenceForm {
 // ---------- writes ----------
 
 export interface RecurrenceInput extends Omit<TransactionInput, "occurredAt"> {
-  /** First occurrence (date and time). */
+  /** "Starts on" date and time; the first occurrence is the first matching date on or after it. */
   startAt: number;
-  frequency: RecurrenceFrequency | null;
-  intervalDays: number | null;
+  cycle: RecurrenceCycle | null;
+  /** Every N days/weeks/months/years. */
+  interval: number | null;
+  /** Weekly: 0 = Sunday … 6 = Saturday. */
+  weekday: number | null;
+  /** Monthly/yearly: 1–31 or END_OF_MONTH (-1). */
+  monthDay: number | null;
+  /** Yearly: 1–12. */
+  month: number | null;
   endDate: string | null;
   /** Foreign currency code from the short list, or null for the home currency. */
   currencyCode: string | null;
@@ -356,22 +373,43 @@ function cleanCurrency(code: string | null, home: string): string | null {
   return code;
 }
 
+/** Validates the owner's rule set (2026-11-18): daily / weekly / monthly / yearly, every N. */
 function cleanSchedule(input: RecurrenceInput) {
-  if (input.frequency !== "days" && input.frequency !== "monthly" && input.frequency !== "yearly") {
-    throw validationError("Choose how often it repeats.", "frequency");
+  const cycle = input.cycle;
+  if (cycle !== "daily" && cycle !== "weekly" && cycle !== "monthly" && cycle !== "yearly") {
+    throw validationError("Choose how often it repeats.", "cycle");
   }
-  let intervalDays: number | null = null;
-  if (input.frequency === "days") {
-    if (!Number.isInteger(input.intervalDays) || (input.intervalDays ?? 0) < 1 || (input.intervalDays ?? 0) > MAX_INTERVAL_DAYS) {
-      throw validationError(`Enter a number of days from 1 to ${MAX_INTERVAL_DAYS}.`, "intervalDays");
+  const interval = input.interval;
+  if (interval === null || !Number.isInteger(interval) || interval < 1 || interval > MAX_INTERVAL) {
+    throw validationError(`"Every" must be a whole number from 1 to ${MAX_INTERVAL}.`, "interval");
+  }
+  let weekday: number | null = null;
+  let monthDay: number | null = null;
+  let month: number | null = null;
+  if (cycle === "weekly") {
+    if (input.weekday === null || !Number.isInteger(input.weekday) || input.weekday < 0 || input.weekday > 6) {
+      throw validationError("Choose the day of the week.", "weekday");
     }
-    intervalDays = input.intervalDays;
+    weekday = input.weekday;
+  }
+  if (cycle === "monthly" || cycle === "yearly") {
+    const day = input.monthDay;
+    if (day === null || !Number.isInteger(day) || (day !== END_OF_MONTH && (day < 1 || day > 31))) {
+      throw validationError("Choose the day of the month, or End of month.", "monthDay");
+    }
+    monthDay = day;
+  }
+  if (cycle === "yearly") {
+    if (input.month === null || !Number.isInteger(input.month) || input.month < 1 || input.month > 12) {
+      throw validationError("Choose the month.", "month");
+    }
+    month = input.month;
   }
   const endDate = optionalLocalDate(input.endDate);
   if (endDate !== null && endDate < toLocalDate(new Date(input.startAt))) {
-    throw validationError("The end date can't be before the first occurrence.", "endDate");
+    throw validationError("The end date can't be before the start date.", "endDate");
   }
-  return { frequency: input.frequency, intervalDays, endDate };
+  return { frequency: cycle, intervalCount: interval, weekday, monthDay, month, endDate };
 }
 
 /** Saves a recurrence and immediately creates any occurrences already due. */
@@ -391,7 +429,10 @@ export async function createRecurrence(input: RecurrenceInput): Promise<number> 
       categoryId: header.categoryId,
       note: header.note,
       frequency: schedule.frequency,
-      intervalDays: schedule.intervalDays,
+      intervalCount: schedule.intervalCount,
+      weekday: schedule.weekday,
+      monthDay: schedule.monthDay,
+      month: schedule.month,
       startAt: input.startAt,
       endDate: schedule.endDate,
     });
@@ -427,7 +468,10 @@ export async function updateRecurrence(id: number, input: RecurrenceInput): Prom
       categoryId: header.categoryId,
       note: header.note,
       frequency: schedule.frequency,
-      intervalDays: schedule.intervalDays,
+      intervalCount: schedule.intervalCount,
+      weekday: schedule.weekday,
+      monthDay: schedule.monthDay,
+      month: schedule.month,
       startAt: input.startAt,
       endDate: schedule.endDate,
     });

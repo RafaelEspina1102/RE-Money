@@ -4,19 +4,32 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { IconBadge } from "@/shared/components/AppIcon";
-import { Button, EmptyState, ErrorText, SectionHeader } from "@/shared/components/controls";
+import { Button, EmptyState, ErrorText, Muted, SectionHeader } from "@/shared/components/controls";
 import { font, spacing, useAppTheme } from "@/shared/theme/theme";
 
-import { useCategoriesList, useRestoreCategory } from "../hooks/useCategories";
+import { MoveButtons } from "@/shared/components/MoveButtons";
+
+import { useCategoriesList, useMoveCategory, useRestoreCategory } from "../hooks/useCategories";
 import type { CategoryView } from "../services/categoryService";
 
-function CategoryRow({ category, child, right }: { category: CategoryView; child?: boolean; right?: React.ReactNode }) {
+function CategoryRow({
+  category,
+  child,
+  right,
+  arranging,
+}: {
+  category: CategoryView;
+  child?: boolean;
+  right?: React.ReactNode;
+  arranging?: boolean;
+}) {
   const { colors } = useAppTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityHint="Edit this category"
       onPress={() => router.push({ pathname: "/category", params: { id: String(category.id) } })}
+      disabled={arranging}
       style={({ pressed }) => [
         styles.row,
         child && styles.child,
@@ -35,14 +48,37 @@ function CategoryRow({ category, child, right }: { category: CategoryView; child
   );
 }
 
-function CategoryTree({ nodes }: { nodes: CategoryView[] }) {
+function CategoryTree({
+  nodes,
+  arranging,
+  onMove,
+}: {
+  nodes: CategoryView[];
+  arranging: boolean;
+  onMove: (id: number, direction: "up" | "down") => void;
+}) {
+  const arrows = (category: CategoryView, index: number, count: number) =>
+    arranging ? (
+      <MoveButtons
+        label={category.name}
+        canMoveUp={index > 0}
+        canMoveDown={index < count - 1}
+        onMove={(direction) => onMove(category.id, direction)}
+      />
+    ) : undefined;
   return (
     <>
-      {nodes.map((node) => (
+      {nodes.map((node, index) => (
         <View key={node.id}>
-          <CategoryRow category={node} />
-          {node.children.map((child) => (
-            <CategoryRow key={child.id} category={child} child />
+          <CategoryRow category={node} arranging={arranging} right={arrows(node, index, nodes.length)} />
+          {node.children.map((child, childIndex) => (
+            <CategoryRow
+              key={child.id}
+              category={child}
+              child
+              arranging={arranging}
+              right={arrows(child, childIndex, node.children.length)}
+            />
           ))}
         </View>
       ))}
@@ -53,19 +89,35 @@ function CategoryTree({ nodes }: { nodes: CategoryView[] }) {
 export function CategoriesScreen() {
   const { data } = useCategoriesList();
   const restore = useRestoreCategory();
+  const move = useMoveCategory();
   const [showArchived, setShowArchived] = useState(false);
+  const [arranging, setArranging] = useState(false);
+  const onMove = (id: number, direction: "up" | "down") => void move.mutate(id, direction);
+  const canArrange = (data?.income.length ?? 0) + (data?.expense.length ?? 0) > 1;
   const archived = data?.archived ?? [];
   return (
     <ScrollView contentContainerStyle={styles.list}>
-      <SectionHeader title="Income categories" />
+      <SectionHeader
+        title="Income categories"
+        right={
+          canArrange ? (
+            <Button label={arranging ? "Done" : "Arrange"} variant="ghost" onPress={() => setArranging(!arranging)} />
+          ) : null
+        }
+      />
+      {arranging ? (
+        <Muted style={styles.hint}>
+          Use ↑ ↓ to change the order. Subcategories move within their parent. Pickers and Budget use the same order.
+        </Muted>
+      ) : null}
       {data?.income.length ? (
-        <CategoryTree nodes={data.income} />
+        <CategoryTree nodes={data.income} arranging={arranging} onMove={onMove} />
       ) : (
         <EmptyState title="No income categories" message="For example Salary, Business or Gifts." />
       )}
       <SectionHeader title="Expense categories" />
       {data?.expense.length ? (
-        <CategoryTree nodes={data.expense} />
+        <CategoryTree nodes={data.expense} arranging={arranging} onMove={onMove} />
       ) : (
         <EmptyState title="No expense categories" message="For example Food, Transport or Bills." />
       )}
@@ -102,4 +154,5 @@ const styles = StyleSheet.create({
   child: { paddingLeft: spacing.xxl + spacing.lg, minHeight: 48 },
   name: { flex: 1, fontSize: font.body, fontWeight: "600" },
   pad: { padding: spacing.lg },
+  hint: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
 });

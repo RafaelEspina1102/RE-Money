@@ -72,11 +72,31 @@ export function selectRows(ex: DbExecutor, key: DataTableKey, where?: SQL): Stor
   return ex.all<StoredRow>(sql`SELECT * FROM ${sql.identifier(TABLE_NAMES[key])}${filter} ORDER BY rowid`);
 }
 
+/**
+ * Converts a recurrence saved before migration 0005 (frequency days/monthly/yearly
+ * + interval_days) to the current rule columns, the same way the migration does.
+ * Used when restoring old backups or Recently deleted items.
+ */
+export function upgradeLegacyRecurrenceRow(row: StoredRow): StoredRow {
+  if (row.interval_count !== undefined && row.frequency !== "days") return row;
+  const start = new Date(Number(row.start_at));
+  const { interval_days: intervalDays, ...rest } = row;
+  const frequency = row.frequency === "days" ? "daily" : row.frequency;
+  return {
+    ...rest,
+    frequency,
+    interval_count: row.frequency === "days" ? Number(intervalDays ?? 1) : 1,
+    weekday: null,
+    month_day: frequency === "monthly" || frequency === "yearly" ? start.getDate() : null,
+    month: frequency === "yearly" ? start.getMonth() + 1 : null,
+  };
+}
+
 /** Inserts stored rows back, keeping their IDs. Must run inside `runWrite`. */
 export function insertRows(ex: DbExecutor, key: DataTableKey, rows: StoredRow[]): void {
   const table = DATA_TABLES[key];
   const columns = columnsOf(key);
-  let ordered = rows;
+  let ordered = key === "recurrences" ? rows.map(upgradeLegacyRecurrenceRow) : rows;
   if (key === "categories") {
     // Parents before children so each insert satisfies the parent_id foreign key.
     ordered = [...rows].sort((a, b) => Number(a.parent_id != null) - Number(b.parent_id != null));

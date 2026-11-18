@@ -84,3 +84,7 @@ export function updateCategoryRow(
 export function deleteCategoryRow(ex: DbExecutor, id: number): void {
   ex.delete(categories).where(eq(categories.id, id)).run();
 }
+
+export function setCategorySortOrder(ex: DbExecutor, id: number, sortOrder: number): void {
+  ex.update(categories).set({ sortOrder, updatedAt: Date.now() }).where(eq(categories.id, id)).run();
+}

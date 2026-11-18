@@ -16,6 +16,9 @@
 - `npx expo run:android` creates a development build on a device/emulator (needs Java 17 + Android SDK; not installed in this WSL).
 - Installable APK: `npx eas-cli@latest build -p android --profile preview` (EAS cloud, project `@shogunex/RE-Money`). `production` profile makes an AAB for the Play Store. Expo stores the signing keystore; never regenerate it or existing installs can't update.
 - `eas.json` uses `appVersionSource: local`: bump `expo.android.versionCode` in `app.json` before every build you install over an older one.
+- Before every EAS build, update `src/features/settings/updateHistory.ts` (Settings → Update history): make sure the entry for the new build number lists its changes and set its `date`. Build 1 is intentionally not listed.
+- Only build with EAS when the owner explicitly asks.
+- Versioning (`expo.version` in `app.json`, owner rule): small changes/fixes → bump the patch (1.0.0 → 1.0.1); a significant new feature (e.g. recurrences, foreign currencies) → bump the minor and reset the patch (1.0.x → 1.1.0). Set it before each build, and use the same version in the update-history entry. `versionCode` still increases by 1 every build.
 - `npx expo-doctor`
 - `npm run db:generate` / `npm run db:check` (drizzle-kit)
 - No Jest/test script is configured yet; do not claim tests pass.

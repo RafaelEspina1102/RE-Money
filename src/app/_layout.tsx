@@ -57,6 +57,15 @@ function RootStack() {
         <Stack.Screen name="index" />
         <Stack.Screen name="(drawer)" />
         <Stack.Screen
+          name="update-history"
+          options={{
+            headerShown: true,
+            title: "Update history",
+            headerStyle: { backgroundColor: colors.surface },
+            headerTintColor: colors.text,
+          }}
+        />
+        <Stack.Screen
           name="(modals)/transaction"
           options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }}
         />

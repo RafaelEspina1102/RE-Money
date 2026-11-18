@@ -9,7 +9,9 @@ import { MoneyText } from "@/shared/components/MoneyText";
 import { SummaryStats } from "@/shared/components/SummaryStats";
 import { font, spacing, useAppTheme } from "@/shared/theme/theme";
 
-import { useAccountsList, useAllTimeSummary, useRestoreAccount } from "../hooks/useAccounts";
+import { MoveButtons } from "@/shared/components/MoveButtons";
+
+import { useAccountsList, useAllTimeSummary, useMoveAccount, useRestoreAccount } from "../hooks/useAccounts";
 import type { AccountView } from "../services/accountService";
 
 /** All-time totals shared by the Accounts and Categories tabs (architecture §2.2 #7). */
@@ -30,13 +32,22 @@ export function AllTimeSummaryHeader() {
   );
 }
 
-function AccountRow({ account, onPress, right }: { account: AccountView; onPress: () => void; right?: React.ReactNode }) {
+function AccountRow({
+  account,
+  onPress,
+  right,
+}: {
+  account: AccountView;
+  onPress?: () => void;
+  right?: React.ReactNode;
+}) {
   const { colors } = useAppTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityHint="Edit or delete this account"
       onPress={onPress}
+      disabled={!onPress}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.surfaceAlt : colors.surface }]}
     >
       <IconBadge name={account.icon} color={account.color} />
@@ -66,18 +77,45 @@ function AccountRow({ account, onPress, right }: { account: AccountView; onPress
 export function AccountsScreen() {
   const { data } = useAccountsList();
   const restore = useRestoreAccount();
+  const move = useMoveAccount();
   const [showArchived, setShowArchived] = useState(false);
+  const [arranging, setArranging] = useState(false);
   const active = data?.active ?? [];
   const archived = data?.archived ?? [];
   const openAccount = (id: number) => router.push({ pathname: "/account", params: { id: String(id) } });
 
   return (
     <ScrollView contentContainerStyle={styles.list}>
-      <SectionHeader title="Accounts" />
+      <SectionHeader
+        title="Accounts"
+        right={
+          active.length > 1 ? (
+            <Button label={arranging ? "Done" : "Arrange"} variant="ghost" onPress={() => setArranging(!arranging)} />
+          ) : null
+        }
+      />
+      {arranging ? <Muted style={styles.hint}>Use ↑ ↓ to change the order. Account pickers use the same order.</Muted> : null}
       {active.length === 0 ? (
         <EmptyState title="No accounts yet" message="Add an account such as Cash, Bank or E-wallet." />
       ) : (
-        active.map((account) => <AccountRow key={account.id} account={account} onPress={() => openAccount(account.id)} />)
+        active.map((account, index) =>
+          arranging ? (
+            <AccountRow
+              key={account.id}
+              account={account}
+              right={
+                <MoveButtons
+                  label={account.name}
+                  canMoveUp={index > 0}
+                  canMoveDown={index < active.length - 1}
+                  onMove={(direction) => void move.mutate(account.id, direction)}
+                />
+              }
+            />
+          ) : (
+            <AccountRow key={account.id} account={account} onPress={() => openAccount(account.id)} />
+          ),
+        )
       )}
       {archived.length > 0 ? (
         <>
@@ -117,4 +155,5 @@ const styles = StyleSheet.create({
   warning: { flexDirection: "row", alignItems: "center", gap: 4 },
   balance: { fontSize: font.body, fontWeight: "700" },
   pad: { padding: spacing.lg },
+  hint: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
 });

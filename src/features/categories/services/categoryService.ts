@@ -14,8 +14,10 @@ import {
   insertCategory,
   isActiveCategoryNameTaken,
   listCategories,
+  setCategorySortOrder,
   updateCategoryRow,
 } from "../repositories/categoryRepository";
+import { type MoveDirection, moveInList } from "@/shared/lib/reorder";
 import { captureToTrash, snapshotRows } from "../../trash/services/trashService";
 
 export interface CategoryView {
@@ -243,5 +245,25 @@ export async function restoreCategory(id: number): Promise<void> {
       // An archived parent can't hold an active child; restore it as top-level.
       parentId: parent && parent.archivedAt === null ? row.parentId : null,
     });
+  });
+}
+
+/**
+ * Moves a category one place up or down among its siblings: same kind and the
+ * same parent (top-level categories together; subcategories within their parent).
+ * Pickers, Analysis lists and Budget follow this order.
+ */
+export async function moveCategory(id: number, direction: MoveDirection): Promise<void> {
+  return runWrite((tx) => {
+    const row = findCategory(tx, id);
+    if (!row) throw notFoundError("category");
+    const all = listCategories(tx).filter((c) => c.archivedAt === null);
+    const activeIds = new Set(all.map((c) => c.id));
+    // A child whose parent is archived is shown top-level, so it moves with the top level.
+    const effectiveParent = (c: CategoryRow) => (c.parentId !== null && activeIds.has(c.parentId) ? c.parentId : null);
+    const siblings = all.filter((c) => c.kind === row.kind && effectiveParent(c) === effectiveParent(row)).map((c) => c.id);
+    const next = moveInList(siblings, id, direction);
+    if (!next) return;
+    next.forEach((categoryId, index) => setCategorySortOrder(tx, categoryId, index + 1));
   });
 }

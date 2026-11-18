@@ -4,6 +4,7 @@ import { useMutation } from "@/shared/hooks/useMutation";
 
 import {
   createCategory,
+  moveCategory,
   deleteOrArchiveCategory,
   getCategoriesList,
   getCategoryForm,
@@ -24,3 +25,4 @@ export const useCreateCategory = () => useMutation(createCategory);
 export const useUpdateCategory = () => useMutation(updateCategory);
 export const useDeleteOrArchiveCategory = () => useMutation(deleteOrArchiveCategory);
 export const useRestoreCategory = () => useMutation(restoreCategory);
+export const useMoveCategory = () => useMutation(moveCategory);
