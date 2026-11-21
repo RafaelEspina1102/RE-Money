@@ -71,6 +71,11 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
 - `src/db/migrate.ts` — throws `MigrationError` (from/to version, failed tag, error ID) for the
   recovery screen in `DatabaseProvider`.
 - `src/shared/hooks/useDiscardGuard.ts` — "Discard changes?" for every form; call `leave()` after save.
+- `src/shared/lib/reload.ts` + `src/features/settings/components/ReloadSection.tsx` — Settings → Reload (one section or
+  everything): re-runs live reads, retries that section's `ScreenErrorBoundary`, and re-runs its background job
+  (runners subscribe with `onReload`). Changes no data.
+- `visibleTransactionSql` / `filterConditionsSql` in `ledgerRepository.ts` — hidden records (archived accounts only)
+  and the Records/Accounts filters. Any new income/expense or report query must include `visibleTransactionSql`.
 - `scripts/make-icons.mjs` — regenerates the app icon PNGs (Lucide wallet on `#1E6FD9`).
 
 ## Gotchas
@@ -80,6 +85,9 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
   the commit and atomicity is lost. Inside a transaction use the sync terminators `.run()`, `.get()`,
   `.all()`. Repositories are therefore sync functions taking a `DbExecutor`.
 - Wrap every financial write as `withWriteLock(async () => db.transaction((tx) => { ... }))`.
+- SQLite's change hook (what `useLiveData` relies on) fires nothing for `DELETE FROM t` without `WHERE`
+  (truncate optimization). `runWrite` calls `notifyDatabaseChanged()` after each commit to cover it; writes
+  outside `runWrite` need a `WHERE` or a manual notify.
 - Drizzle's `useLiveQuery` only watches the query's base table, so joined/aggregated reads go stale.
   Use `useLiveData(() => service.read(...), deps)` instead; it re-runs on any table change.
 - Hooks/components must not import `drizzle-orm` or `@/db/client`; `@/db/changes` is allowed for hooks.

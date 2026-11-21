@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { EyeOff, Plus } from "lucide-react-native";
+import { Archive, EyeOff, Plus } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -88,9 +88,8 @@ function CategoryTree({
 
 export function CategoriesScreen() {
   const { data } = useCategoriesList();
-  const restore = useRestoreCategory();
+  const { colors } = useAppTheme();
   const move = useMoveCategory();
-  const [showArchived, setShowArchived] = useState(false);
   const [arranging, setArranging] = useState(false);
   const onMove = (id: number, direction: "up" | "down") => void move.mutate(id, direction);
   const canArrange = (data?.income.length ?? 0) + (data?.expense.length ?? 0) > 1;
@@ -121,30 +120,61 @@ export function CategoriesScreen() {
       ) : (
         <EmptyState title="No expense categories" message="For example Food, Transport or Bills." />
       )}
-      {archived.length > 0 ? (
-        <>
-          <SectionHeader
-            title={`Archived (${archived.length})`}
-            right={<Button label={showArchived ? "Hide" : "Show"} variant="ghost" onPress={() => setShowArchived(!showArchived)} />}
-          />
-          {showArchived
-            ? archived.map((category) => (
-                <CategoryRow
-                  key={category.id}
-                  category={category}
-                  right={<Button label="Restore" variant="secondary" onPress={() => void restore.mutate(category.id)} />}
-                />
-              ))
-            : null}
-          <View style={styles.pad}>
-            <ErrorText message={restore.error} />
-          </View>
-        </>
-      ) : null}
       <View style={styles.pad}>
         <Button label="Add new category" icon={<Plus size={18} color="#FFFFFF" />} onPress={() => router.push("/category")} />
       </View>
+      {archived.length > 0 ? (
+        <View style={styles.pad}>
+          <Button
+            label={`Archived categories (${archived.length})`}
+            variant="ghost"
+            icon={<Archive size={18} color={colors.primary} />}
+            onPress={() => router.push({ pathname: "/recently-deleted", params: { tab: "archived" } })}
+          />
+          <Muted style={{ textAlign: "center" }}>Archived categories are in Recently deleted → Archived.</Muted>
+        </View>
+      ) : null}
     </ScrollView>
+  );
+}
+
+/**
+ * Recently deleted → Archived: archived categories with Restore only. They can't
+ * be deleted from here (owner decision 2026-11-21): records and budgets still use them.
+ */
+export function ArchivedCategoriesList() {
+  const { data } = useCategoriesList();
+  const { colors } = useAppTheme();
+  const restore = useRestoreCategory();
+  const archived = data?.archived ?? [];
+  return (
+    <>
+      <SectionHeader title={`Categories (${archived.length})`} />
+      {archived.length === 0 ? (
+        <Muted style={styles.hint}>No archived categories.</Muted>
+      ) : (
+        archived.map((category) => (
+          <View key={category.id} style={[styles.row, { backgroundColor: colors.surface }]}>
+            <IconBadge name={category.icon} color={category.color} size={40} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
+                {category.name}
+              </Text>
+              <Muted>{category.kind === "income" ? "Income" : "Expense"} category</Muted>
+            </View>
+            <Button
+              label="Restore"
+              variant="secondary"
+              disabled={restore.pending}
+              onPress={() => void restore.mutate(category.id)}
+            />
+          </View>
+        ))
+      )}
+      <View style={styles.pad}>
+        <ErrorText message={restore.error} />
+      </View>
+    </>
   );
 }
 

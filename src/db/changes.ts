@@ -20,12 +20,24 @@ function flush() {
   for (const listener of [...listeners]) listener();
 }
 
+function schedule() {
+  if (pending === null) pending = setTimeout(flush, 16);
+}
+
 function ensureSubscribed() {
   if (subscribed) return;
   subscribed = true;
-  addDatabaseChangeListener(() => {
-    if (pending === null) pending = setTimeout(flush, 16);
-  });
+  addDatabaseChangeListener(schedule);
+}
+
+/**
+ * Tells every live read that the database changed. `runWrite` calls it after each
+ * commit because SQLite's change hook misses some writes: a `DELETE` without a
+ * `WHERE` (the "truncate optimization") fires no row events at all. Also used by
+ * Settings → Reload to re-read everything.
+ */
+export function notifyDatabaseChanged(): void {
+  schedule();
 }
 
 export function onDatabaseChange(listener: Listener): () => void {

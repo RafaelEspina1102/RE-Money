@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 
 import { runRecurrences } from "@/features/recurrences/services/recurrenceService";
+import { onReload } from "@/shared/lib/reload";
 
 /**
  * Adds due recurring transactions when the app starts and whenever it returns
@@ -21,7 +22,14 @@ export function RecurrenceRunner() {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") run();
     });
-    return () => subscription.remove();
+    // Settings → Reload: errors are reported back to the Reload card.
+    const offReload = onReload((target) =>
+      target === "recurrences" || target === "everything" ? runRecurrences() : undefined,
+    );
+    return () => {
+      subscription.remove();
+      offReload();
+    };
   }, []);
   return null;
 }

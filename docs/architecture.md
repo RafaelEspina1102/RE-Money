@@ -121,6 +121,8 @@ The following decisions remove ambiguities in the original requirements. They ar
 5. **Currency.** PHP (₱) is the default currency and is configurable in Settings.
 6. **Total Balance.** The Records and Analysis header shows the total of all account balances as of the end of the selected month. It includes prior months and all ledger movements.
 7. **Accounts and Categories tab headers.** These tabs have no month selector, so their totals are all-time totals. "Total expenses" and "Total income" mean ordinary expenses and ordinary income only.
+8. **Archived accounts (2026-11-21).** An archived account is not part of Total balance, and records that only move money on archived accounts are hidden from Records, header totals, Analysis and Budget. Nothing is deleted; debt, credit and savings progress still count them, and a record that also touches an active account stays visible. Archived accounts and categories live in Recently deleted → Archived and can only be restored, never permanently deleted (an archived category still shows and counts its records). This replaces the earlier rule that reports include archived accounts (§10.3). See `docs/features/transactions.md`.
+9. **Records and Accounts filters (2026-11-21).** Records can be filtered by any mix of accounts and categories; Expense, Income and Total balance follow the filter. The Accounts total can be limited to chosen accounts. See `docs/features/transactions.md`.
 
 ### 2.3 Explicitly out of scope for v1
 
@@ -1225,7 +1227,7 @@ with the following filters:
 
 For the current balance, `asOfDate` is today's local date. For a historical month, it is the last day of that month.
 
-**Why this works with archived accounts:** Archiving does not remove entries. Historical balances and reports still include archived accounts. Archived accounts are hidden only from new-transaction pickers.
+**Archived accounts:** Archiving does not remove entries, so every account's own balance (including the archived one's) stays derivable. By owner decision §2.2 #8 (2026-11-21), Total balance sums only active regular accounts, and records whose entries are all on archived accounts are hidden from Records, totals, Analysis and Budget. Archived accounts are also hidden from pickers.
 
 **Why opening balance is included from `opened_on`:** If a user browses a month before the account existed, the opening balance must not appear. `opened_on` makes the historical calculation correct.
 

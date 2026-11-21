@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { ChevronDown } from "lucide-react-native";
+import { type ReactNode, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -163,6 +164,52 @@ export function SectionHeader({ title, right }: { title: string; right?: ReactNo
   );
 }
 
+/**
+ * A titled section that starts collapsed; tap the header to show its content.
+ * Used by Settings so the page isn't overwhelming.
+ */
+export function CollapsibleSection({
+  title,
+  summary,
+  icon,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  /** One line under the title saying what's inside. */
+  summary?: string;
+  icon?: ReactNode;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const { colors } = useAppTheme();
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <View style={styles.collapsible}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityHint={open ? "Collapses this section" : "Expands this section"}
+        onPress={() => setOpen(!open)}
+        style={({ pressed }) => [
+          styles.collapsibleHeader,
+          { backgroundColor: pressed ? colors.surfaceAlt : colors.surface, borderColor: colors.border },
+        ]}
+      >
+        {icon}
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: colors.text, fontSize: font.body, fontWeight: "700" }} accessibilityRole="header">
+            {title}
+          </Text>
+          {summary ? <Text style={{ color: colors.textMuted, fontSize: font.small }}>{summary}</Text> : null}
+        </View>
+        <ChevronDown size={20} color={colors.textMuted} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
+      </Pressable>
+      {open ? <View style={styles.collapsibleBody}>{children}</View> : null}
+    </View>
+  );
+}
+
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const { colors } = useAppTheme();
   return (
@@ -241,6 +288,19 @@ export const styles = StyleSheet.create({
   },
   sectionTitle: { fontSize: 12, fontWeight: "800", letterSpacing: 0.8 },
   card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: spacing.lg },
+  collapsible: { marginTop: spacing.md },
+  collapsibleHeader: {
+    marginHorizontal: spacing.lg,
+    minHeight: 60,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  collapsibleBody: { paddingTop: spacing.sm },
   empty: { alignItems: "center", padding: spacing.xxl, gap: spacing.sm },
   emptyTitle: { fontSize: font.title, fontWeight: "700", textAlign: "center" },
   emptyMessage: { fontSize: font.body, textAlign: "center" },

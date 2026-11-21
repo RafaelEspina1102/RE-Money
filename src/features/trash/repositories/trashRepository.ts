@@ -38,5 +38,6 @@ export function deleteExpiredTrash(ex: DbExecutor, now: number): void {
 }
 
 export function deleteAllTrash(ex: DbExecutor): void {
-  ex.delete(trash).run();
+  // A WHERE clause keeps SQLite from using the truncate optimization, which skips change events.
+  ex.delete(trash).where(gt(trash.id, 0)).run();
 }

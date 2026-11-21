@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import {
@@ -16,7 +16,14 @@ import { notFoundError } from "@/shared/lib/errors";
 
 import { readAllSettings } from "../../settings/repositories/settingsRepository";
 
-import { accountBalancesAsOf, findEntries, sumByType } from "../repositories/ledgerRepository";
+import {
+  accountBalancesAsOf,
+  filterConditionsSql,
+  findEntries,
+  type LedgerFilter,
+  sumByType,
+  visibleTransactionSql,
+} from "../repositories/ledgerRepository";
 import { isOrdinaryType } from "./transactionService";
 
 export type RecordTone = "income" | "expense" | "neutral";
@@ -101,7 +108,7 @@ function foreignDetails(t: typeof transactions.$inferSelect): RecordRow["foreign
   };
 }
 
-function loadRecordRows(condition: ReturnType<typeof eq>): RecordRow[] {
+function loadRecordRows(condition: SQL | undefined): RecordRow[] {
   const rows = db
     .select({
       t: transactions,
@@ -214,8 +221,27 @@ function loadRecordRows(condition: ReturnType<typeof eq>): RecordRow[] {
   });
 }
 
-export function getRecords(period: string): RecordGroup[] {
-  const rows = loadRecordRows(eq(transactions.period, period));
+/**
+ * Records tab filter: any mix of accounts and categories (each list empty = all).
+ * Category IDs are exact; the filter sheet ticks a parent's subcategories with it.
+ */
+export type RecordFilter = LedgerFilter;
+
+export const NO_FILTER: RecordFilter = { accountIds: [], categoryIds: [] };
+
+export function isFiltered(filter?: RecordFilter): boolean {
+  return !!filter && ((filter.accountIds?.length ?? 0) > 0 || (filter.categoryIds?.length ?? 0) > 0);
+}
+
+/** One month of records, newest first. Hidden records (archived accounts only) are left out. */
+export function getRecords(period: string, filter: RecordFilter = NO_FILTER): RecordGroup[] {
+  const rows = loadRecordRows(
+    and(
+      eq(transactions.period, period),
+      visibleTransactionSql(transactions.id),
+      ...filterConditionsSql(filter, transactions.id, transactions.categoryId),
+    ),
+  );
   const groups: RecordGroup[] = [];
   for (const row of rows) {
     let group = groups[groups.length - 1];
@@ -233,15 +259,33 @@ export function getRecords(period: string): RecordGroup[] {
 export interface PeriodSummary {
   incomeMinor: number;
   expenseMinor: number;
-  /** Sum of all regular account balances at the end of the month (architecture §10.6.3); credit accounts excluded. */
+  /**
+   * Sum of active regular account balances at the end of the month (architecture §10.6.3);
+   * credit and archived accounts excluded. With an account filter, only those accounts.
+   */
   totalBalanceMinor: number;
 }
 
-export function getPeriodSummary(period: string): PeriodSummary {
-  const totals = sumByType(db, { period });
+/** Sum of active regular accounts' balances on a date, optionally only `accountIds`. */
+function totalBalance(asOfDate: string, accountIds?: number[]): number {
   let total = 0;
-  for (const balance of accountBalancesAsOf(db, lastDayOfPeriod(period), "cash").values()) total += balance;
-  return { incomeMinor: totals.income, expenseMinor: totals.expense, totalBalanceMinor: total };
+  for (const balance of accountBalancesAsOf(db, asOfDate, { kind: "cash", activeOnly: true, accountIds }).values()) {
+    total += balance;
+  }
+  return total;
+}
+
+/**
+ * Records/Analysis header. With a filter, Expense and Income are the matching records'
+ * totals and Total balance is the filtered accounts' balance (all accounts if none chosen).
+ */
+export function getPeriodSummary(period: string, filter: RecordFilter = NO_FILTER): PeriodSummary {
+  const totals = sumByType(db, { period, filter });
+  return {
+    incomeMinor: totals.income,
+    expenseMinor: totals.expense,
+    totalBalanceMinor: totalBalance(lastDayOfPeriod(period), filter.accountIds),
+  };
 }
 
 export interface AllTimeSummary {
@@ -250,13 +294,14 @@ export interface AllTimeSummary {
   expenseMinor: number;
 }
 
-/** Accounts/Categories header: all-time ordinary totals up to today. */
-export function getAllTimeSummary(): AllTimeSummary {
+/**
+ * Accounts/Categories header: all-time ordinary totals up to today. `accountIds`
+ * (Accounts tab filter) limits the balance, income and expense to those accounts.
+ */
+export function getAllTimeSummary(accountIds: number[] = []): AllTimeSummary {
   const today = todayLocalDate();
-  const totals = sumByType(db, { upToDate: today });
-  let total = 0;
-  for (const balance of accountBalancesAsOf(db, today, "cash").values()) total += balance;
-  return { totalBalanceMinor: total, incomeMinor: totals.income, expenseMinor: totals.expense };
+  const totals = sumByType(db, { upToDate: today, filter: { accountIds } });
+  return { totalBalanceMinor: totalBalance(today, accountIds), incomeMinor: totals.income, expenseMinor: totals.expense };
 }
 
 export interface RecordDetail extends RecordRow {

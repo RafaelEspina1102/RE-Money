@@ -31,7 +31,16 @@ therefore never need to skip "deleted" rows, so a deleted amount can't leak into
   - a name or budget month now clashes, or
   - the result would break a ledger rule (e.g. negative savings).
 - **Archive** is captured as a `hidden` item: Undo from the bar un-archives it. It isn't listed in
-  Recently deleted, because archived items already have Restore in their own Archived sections.
+  the Recently deleted tab.
+- **Archived tab** (owner request 2026-11-21): the screen has two tabs, *Recently deleted* and *Archived*.
+  Archived lists archived accounts and categories (composed by the route from `ArchivedAccountsList` and
+  `ArchivedCategoriesList`) with **Restore** only. Archived items can't be permanently deleted, so their
+  records keep debts, credits, savings, transfers and budgets consistent. The Accounts and Categories tabs
+  link here instead of having their own Archived sections. Archiving a category only hides it from pickers;
+  its records still show and count (unlike an archived account's).
+- **Empty bin** used `DELETE FROM trash` with no `WHERE`. SQLite runs that with the truncate optimization,
+  which fires no change events, so the list stayed on screen until a restart. Fixed twice over:
+  `deleteAllTrash` has a `WHERE`, and `runWrite` now calls `notifyDatabaseChanged()` after every commit.
 - **Purge** on app open and on returning to the app (`TrashPurger`); no background jobs.
 - *Reset records only* no longer restarts record IDs, so records added after a reset never collide with
   restored ones.

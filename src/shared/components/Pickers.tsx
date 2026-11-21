@@ -150,6 +150,103 @@ export function IconPicker({
   );
 }
 
+export interface MultiSelectSection<T> {
+  title: string;
+  options: SelectOption<T>[];
+}
+
+/**
+ * Bottom sheet with tick boxes, used by the Records and Accounts filters.
+ * Changes apply as they are ticked; `onToggle` decides what a tap selects.
+ */
+export function MultiSelectSheet<T extends string | number>({
+  visible,
+  title,
+  hint,
+  sections,
+  selected,
+  onToggle,
+  onClear,
+  onClose,
+}: {
+  visible: boolean;
+  title: string;
+  hint?: string;
+  sections: MultiSelectSection<T>[];
+  selected: readonly T[];
+  onToggle: (value: T) => void;
+  onClear: () => void;
+  onClose: () => void;
+}) {
+  const { colors } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const rows: ({ kind: "header"; title: string } | { kind: "option"; option: SelectOption<T> })[] = sections
+    .filter((section) => section.options.length > 0)
+    .flatMap((section) => [
+      { kind: "header" as const, title: section.title },
+      ...section.options.map((option) => ({ kind: "option" as const, option })),
+    ]);
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose} />
+      <View style={[styles.sheet, styles.tallSheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + spacing.md }]}>
+        <Text style={[styles.sheetTitle, { color: colors.text }]}>{title}</Text>
+        {hint ? <Text style={[styles.sheetHint, { color: colors.textMuted }]}>{hint}</Text> : null}
+        <FlatList
+          data={rows}
+          keyExtractor={(row) => (row.kind === "header" ? `h:${row.title}` : `o:${String(row.option.value)}`)}
+          renderItem={({ item }) => {
+            if (item.kind === "header") {
+              return <Text style={[styles.groupTitle, { color: colors.textMuted }]}>{item.title.toUpperCase()}</Text>;
+            }
+            const { option } = item;
+            const active = selected.includes(option.value);
+            return (
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: active }}
+                accessibilityLabel={option.label}
+                onPress={() => onToggle(option.value)}
+                style={[styles.option, option.indent && styles.indent]}
+              >
+                {option.icon ? <IconBadge name={option.icon} color={option.color ?? colors.neutral} size={32} /> : null}
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.text, fontSize: font.body }}>{option.label}</Text>
+                  {option.description ? (
+                    <Text style={{ color: colors.textMuted, fontSize: font.small }}>{option.description}</Text>
+                  ) : null}
+                </View>
+                <View
+                  style={[
+                    styles.checkbox,
+                    { borderColor: active ? colors.primary : colors.border, backgroundColor: active ? colors.primary : "transparent" },
+                  ]}
+                >
+                  {active ? <Check size={16} color={colors.onPrimary} /> : null}
+                </View>
+              </Pressable>
+            );
+          }}
+        />
+        <View style={styles.sheetActions}>
+          <Pressable accessibilityRole="button" onPress={onClear} style={styles.sheetAction} disabled={selected.length === 0}>
+            <Text style={{ color: selected.length ? colors.primary : colors.textMuted, fontWeight: "700", fontSize: font.body }}>
+              Clear all
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onClose}
+            style={[styles.sheetAction, { backgroundColor: colors.primary }]}
+          >
+            <Text style={{ color: colors.onPrimary, fontWeight: "700", fontSize: font.body }}>Done</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 export function ColorPicker({ value, onChange }: { value: string; onChange: (color: string) => void }) {
   const { colors } = useAppTheme();
   return (
@@ -209,6 +306,12 @@ const styles = StyleSheet.create({
     minHeight: 56,
   },
   indent: { paddingLeft: spacing.xxl + spacing.lg },
+  tallSheet: { maxHeight: "85%" },
+  sheetHint: { fontSize: font.small, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+  groupTitle: { fontSize: 12, fontWeight: "800", letterSpacing: 0.8, paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.xs },
+  checkbox: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  sheetActions: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.md },
+  sheetAction: { flex: 1, minHeight: 48, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
   empty: { padding: spacing.xl, gap: spacing.md, alignItems: "center" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   iconCell: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },

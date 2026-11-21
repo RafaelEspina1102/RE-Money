@@ -11,7 +11,7 @@ import { formatLocalDate } from "@/shared/lib/dates";
 import { font, spacing, useAppTheme } from "@/shared/theme/theme";
 
 import { useRecords } from "../hooks/useTransactions";
-import type { RecordRow } from "../services/recordsService";
+import { isFiltered, NO_FILTER, type RecordFilter, type RecordRow } from "../services/recordsService";
 
 export function RecordRowView({ row }: { row: RecordRow }) {
   const { colors } = useAppTheme();
@@ -49,11 +49,11 @@ export function RecordRowView({ row }: { row: RecordRow }) {
   );
 }
 
-export function RecordsScreen({ hasAccounts }: { hasAccounts: boolean }) {
+export function RecordsScreen({ hasAccounts, filter = NO_FILTER }: { hasAccounts: boolean; filter?: RecordFilter }) {
   const { period } = usePeriod();
   const { currency } = useSettings();
   const { colors } = useAppTheme();
-  const { data } = useRecords(period);
+  const { data } = useRecords(period, filter);
   const sections = (data ?? []).map((group) => ({ key: group.localDate, group, data: group.rows }));
 
   return (
@@ -75,7 +75,11 @@ export function RecordsScreen({ hasAccounts }: { hasAccounts: boolean }) {
       ItemSeparatorComponent={() => <View style={[styles.separator, { backgroundColor: colors.border }]} />}
       ListEmptyComponent={
         hasAccounts ? (
-          <EmptyState title="No records this month" message="Tap + to add an income, expense or transfer." />
+          isFiltered(filter) ? (
+            <EmptyState title="No matching records" message="Nothing this month matches the filter. Change or clear it above." />
+          ) : (
+            <EmptyState title="No records this month" message="Tap + to add an income, expense or transfer." />
+          )
         ) : (
           <EmptyState
             title="Welcome to RE-Money"

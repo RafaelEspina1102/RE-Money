@@ -1,24 +1,40 @@
 import { router } from "expo-router";
-import { AlertTriangle, Plus } from "lucide-react-native";
+import { AlertTriangle, Archive, ListFilter, Plus, X } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { IconBadge } from "@/shared/components/AppIcon";
 import { Button, EmptyState, ErrorText, Muted, SectionHeader } from "@/shared/components/controls";
+import { MultiSelectSheet } from "@/shared/components/Pickers";
 import { MoneyText, useFormatMoney } from "@/shared/components/MoneyText";
 import { ProgressBar } from "@/shared/components/ProgressBar";
 import { SummaryStats } from "@/shared/components/SummaryStats";
-import { font, spacing, useAppTheme } from "@/shared/theme/theme";
+import { font, radius, spacing, useAppTheme } from "@/shared/theme/theme";
 
 import { MoveButtons } from "@/shared/components/MoveButtons";
 
-import { useAccountsList, useAllTimeSummary, useMoveAccount, useRestoreAccount } from "../hooks/useAccounts";
+import { useAccountOptions, useAccountsList, useAllTimeSummary, useMoveAccount, useRestoreAccount } from "../hooks/useAccounts";
 import type { AccountView } from "../services/accountService";
 
-/** All-time totals shared by the Accounts and Categories tabs (architecture §2.2 #7). */
-export function AllTimeSummaryHeader() {
-  const { data } = useAllTimeSummary();
+/**
+ * All-time totals shared by the Accounts and Categories tabs (architecture §2.2 #7).
+ * The Accounts tab passes `accountFilter`: picking accounts limits the balance,
+ * income and expense to them.
+ */
+export function AllTimeSummaryHeader({
+  accountFilter,
+}: {
+  accountFilter?: { value: number[]; onChange: (ids: number[]) => void };
+}) {
   const { colors } = useAppTheme();
+  const [open, setOpen] = useState(false);
+  const { data: options } = useAccountOptions("cash");
+  // Accounts archived since they were picked drop out of the filter.
+  const chosen = (options ?? []).filter((account) => accountFilter?.value.includes(account.id));
+  const ids = chosen.map((account) => account.id);
+  const { data } = useAllTimeSummary(ids);
+  const names = chosen.map((account) => account.name);
+  const summary = names.length <= 2 ? names.join(", ") : `${names.length} accounts`;
   return (
     <View style={{ backgroundColor: colors.surface, borderBottomWidth: 1, borderColor: colors.border, paddingTop: spacing.md }}>
       <Muted style={styles.totalLabel}>TOTAL BALANCE</Muted>
@@ -29,6 +45,54 @@ export function AllTimeSummaryHeader() {
           { label: "Total income", minor: data?.incomeMinor ?? 0, tone: "income" },
         ]}
       />
+      {accountFilter && (options?.length ?? 0) > 1 ? (
+        <View style={styles.filterBar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={ids.length ? `Showing ${summary}. Change accounts` : "Choose accounts for the total"}
+            onPress={() => setOpen(true)}
+            style={[styles.filterChip, { backgroundColor: ids.length ? colors.primary : colors.surfaceAlt }]}
+          >
+            <ListFilter size={16} color={ids.length ? colors.onPrimary : colors.text} />
+            <Text numberOfLines={1} style={[styles.filterText, { color: ids.length ? colors.onPrimary : colors.text }]}>
+              {ids.length ? `Only ${summary}` : "All accounts"}
+            </Text>
+          </Pressable>
+          {ids.length ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Show all accounts"
+              hitSlop={8}
+              onPress={() => accountFilter.onChange([])}
+              style={[styles.filterClear, { backgroundColor: colors.surfaceAlt }]}
+            >
+              <X size={16} color={colors.text} />
+            </Pressable>
+          ) : null}
+          <MultiSelectSheet<number>
+            visible={open}
+            title="Total balance from"
+            hint="Pick the accounts to total. Total balance, expenses and income then count only them. Credit accounts are never part of Total balance."
+            sections={[
+              {
+                title: "Accounts",
+                options: (options ?? []).map((account) => ({
+                  value: account.id,
+                  label: account.name,
+                  icon: account.icon,
+                  color: account.color,
+                })),
+              },
+            ]}
+            selected={ids}
+            onToggle={(id) =>
+              accountFilter.onChange(ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])
+            }
+            onClear={() => accountFilter.onChange([])}
+            onClose={() => setOpen(false)}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -168,9 +232,7 @@ function AccountSection({
 
 export function AccountsScreen() {
   const { data } = useAccountsList();
-  const restore = useRestoreAccount();
   const move = useMoveAccount();
-  const [showArchived, setShowArchived] = useState(false);
   const [arranging, setArranging] = useState(false);
   const { colors } = useAppTheme();
   const active = data?.active ?? [];
@@ -225,27 +287,49 @@ export function AccountsScreen() {
         />
       </View>
       {archived.length > 0 ? (
-        <>
-          <SectionHeader
-            title={`Archived (${archived.length})`}
-            right={<Button label={showArchived ? "Hide" : "Show"} variant="ghost" onPress={() => setShowArchived(!showArchived)} />}
+        <View style={styles.pad}>
+          <Button
+            label={`Archived accounts (${archived.length})`}
+            variant="ghost"
+            icon={<Archive size={18} color={colors.primary} />}
+            onPress={() => router.push({ pathname: "/recently-deleted", params: { tab: "archived" } })}
           />
-          {showArchived
-            ? archived.map((account) => (
-                <AccountRow
-                  key={account.id}
-                  account={account}
-                  onPress={() => openAccount(account.id)}
-                  right={<Button label="Restore" variant="secondary" onPress={() => void restore.mutate(account.id)} />}
-                />
-              ))
-            : null}
-          <View style={styles.pad}>
-            <ErrorText message={restore.error} />
-          </View>
-        </>
+          <Muted style={{ textAlign: "center" }}>Archived accounts are in Recently deleted → Archived.</Muted>
+        </View>
       ) : null}
     </ScrollView>
+  );
+}
+
+/**
+ * Recently deleted → Archived: archived accounts with Restore. They can't be
+ * deleted from here (owner decision 2026-11-21): their records stay so debts,
+ * credits, savings and transfers keep adding up.
+ */
+export function ArchivedAccountsList() {
+  const { data } = useAccountsList();
+  const restore = useRestoreAccount();
+  const archived = data?.archived ?? [];
+  return (
+    <>
+      <SectionHeader title={`Accounts (${archived.length})`} />
+      {archived.length === 0 ? <Muted style={styles.hint}>No archived accounts.</Muted> : null}
+      {archived.map((account) => (
+        <AccountRow
+          key={account.id}
+          account={account}
+          right={
+            <View style={{ alignItems: "flex-end", gap: 4 }}>
+              <MoneyText minor={account.balanceMinor} style={styles.balance} label={`${account.name} balance`} />
+              <Button label="Restore" variant="secondary" disabled={restore.pending} onPress={() => void restore.mutate(account.id)} />
+            </View>
+          }
+        />
+      ))}
+      <View style={styles.pad}>
+        <ErrorText message={restore.error} />
+      </View>
+    </>
   );
 }
 
@@ -262,4 +346,16 @@ const styles = StyleSheet.create({
   creditTop: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   pad: { padding: spacing.lg },
   hint: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+  filterBar: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+  filterChip: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    minHeight: 36,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+  },
+  filterText: { flex: 1, fontSize: font.small, fontWeight: "700" },
+  filterClear: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
 });

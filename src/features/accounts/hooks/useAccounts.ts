@@ -18,7 +18,8 @@ export const useAccountsList = () => useLiveData(getAccountsList, []);
 export const useAccountOptions = (kind?: "cash" | "credit") => useLiveData(() => getAccountOptions(kind), [kind]);
 export const useAccountForm = (id: number | null) =>
   useLiveData(() => (id === null ? null : getAccountForm(id)), [id]);
-export const useAllTimeSummary = () => useLiveData(getAllTimeSummary, []);
+export const useAllTimeSummary = (accountIds: number[] = []) =>
+  useLiveData(() => getAllTimeSummary(accountIds), [accountIds]);
 
 export const useCreateAccount = () => useMutation(createAccount);
 export const useUpdateAccount = () => useMutation(updateAccount);

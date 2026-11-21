@@ -24,6 +24,20 @@ export interface UpdateEntry {
 
 export const UPDATE_HISTORY: UpdateEntry[] = [
   {
+    version: "1.5.0",
+    build: 8,
+    date: null,
+    changes: [
+      { type: "new", text: "Records filter: pick any accounts and categories (e.g. Salary, Gas and Food in Cash and PNB). Expense, Income and Total balance show only what you picked." },
+      { type: "new", text: "Accounts: choose which accounts the Total balance, Total expenses and Total income count." },
+      { type: "new", text: "Settings → Reload: reload one section or everything if a screen shows an error, without restarting the app." },
+      { type: "new", text: "Recently deleted has an Archived tab. Archived accounts and categories are there instead of in Accounts and Categories. They can be restored but not deleted, so your records stay consistent." },
+      { type: "improved", text: "Archived accounts are no longer counted in Total balance, and records that only use them are hidden from Records, Analysis and Budget. Debts, credits and savings still count their payments." },
+      { type: "improved", text: "Settings sections are collapsed. Tap one to open it." },
+      { type: "fixed", text: "Empty bin left the items on screen until the app was restarted." },
+    ],
+  },
+  {
     version: "1.4.0",
     build: 7,
     date: "2026-11-19",

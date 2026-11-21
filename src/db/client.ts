@@ -4,6 +4,7 @@ import * as SQLite from "expo-sqlite";
 
 import { translateDatabaseError } from "@/shared/lib/errors";
 
+import { notifyDatabaseChanged } from "./changes";
 import { logIntegrityViolations } from "./diagnostics";
 import { runMigrations } from "./migrate";
 import * as schema from "./schema";
@@ -123,13 +124,16 @@ export function withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
 export function runWrite<T>(work: (tx: DbExecutor) => T): Promise<T> {
   return withWriteLock(async () => {
     try {
-      return db.transaction((tx) => {
+      const committed = db.transaction((tx) => {
         const result = work(tx);
         if (result instanceof Promise) {
           throw new Error("runWrite callbacks must be synchronous.");
         }
         return result;
       });
+      // Screens refresh even when SQLite's change hook stays silent (see `notifyDatabaseChanged`).
+      notifyDatabaseChanged();
+      return committed;
     } catch (error) {
       throw translateDatabaseError(error);
     }

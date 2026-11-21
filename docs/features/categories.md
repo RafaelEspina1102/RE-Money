@@ -26,7 +26,7 @@
 | Show in analysis | `show_in_reports` (default on). Off = excluded from the Analysis donut, breakdown and trend. Records, balances and budgets still count it. | Yes. |
 | Icon / colour | Lucide icon key + a colour from the palette (includes a motorcycle, `motorbike`). | Yes (different icon set). |
 | Sort | `sort_order`, then name. Income section first, then expense; children listed under their parent. **Arrange** mode (↑ ↓) reorders siblings: top-level categories of a kind together, subcategories within their parent. Pickers and Budget follow it; Analysis sorts by amount. | Yes (MoneyWallet has a category sort screen). |
-| Delete | Hard delete only when unused (no transactions, budgets, or children). Otherwise **archive**: hidden from pickers, kept on history. Archiving a parent archives nothing else; its children stay usable. | MoneyWallet refuses; RE-Money archives instead (architecture §4.8). |
+| Delete | Hard delete only when unused (no transactions, budgets, or children). Otherwise **archive**: hidden from pickers, kept on history. Archiving a parent archives nothing else; its children stay usable. Archived categories are listed (Restore only) in Recently deleted → Archived. | MoneyWallet refuses; RE-Money archives instead (architecture §4.8). |
 | Roll-up | Analysis and budgets roll a child's amounts into its parent. | Yes. |
 
 ## Screens

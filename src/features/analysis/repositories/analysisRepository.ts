@@ -3,6 +3,11 @@ import { sql } from "drizzle-orm";
 import type { DbExecutor } from "@/db/client";
 import type { CategoryKind, TransactionType } from "@/db/schema";
 
+import { visibleTransactionSql } from "../../transactions/repositories/ledgerRepository";
+
+/** Records that only use archived accounts are hidden from analysis, as in Records. */
+const VISIBLE = visibleTransactionSql(sql.raw("t.id"));
+
 export interface CategoryTotalRow {
   rootId: number;
   rootName: string;
@@ -25,6 +30,7 @@ export function categoryTotals(ex: DbExecutor, kind: CategoryKind, period: strin
     JOIN categories root ON root.id = COALESCE(c.parent_id, c.id)
     WHERE t.type = ${kind} AND t.period = ${period}
       AND c.show_in_reports = 1 AND root.show_in_reports = 1
+      AND ${VISIBLE}
     GROUP BY root.id
     HAVING total > 0
     ORDER BY total DESC
@@ -35,6 +41,7 @@ export function typeTotals(ex: DbExecutor, period: string): { type: TransactionT
   return ex.all(sql`
     SELECT type, SUM(amount_minor) AS total, COUNT(*) AS count
     FROM transactions t WHERE period = ${period}
+      AND ${VISIBLE}
       -- Spending on a credit account moves no cash until the credit is paid.
       AND NOT (
         EXISTS (SELECT 1 FROM transaction_entries e JOIN accounts a ON a.id = e.account_id
@@ -65,6 +72,7 @@ export function monthlyTotals(
     WHERE t.type IN ('income', 'expense')
       AND t.period >= ${fromPeriod} AND t.period <= ${toPeriod}
       AND c.show_in_reports = 1 AND COALESCE(p.show_in_reports, 1) = 1
+      AND ${VISIBLE}
       ${categoryFilter}
     GROUP BY t.period
   `);

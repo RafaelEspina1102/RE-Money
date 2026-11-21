@@ -3,6 +3,7 @@ import { AppState } from "react-native";
 
 import { onDatabaseChange } from "@/db/changes";
 import { syncPhoneReminders } from "@/features/notifications/services/phoneNotifications";
+import { onReload } from "@/shared/lib/reload";
 
 /** Waits for a burst of edits to settle before rescheduling. */
 const DEBOUNCE_MS = 1500;
@@ -29,8 +30,12 @@ export function ReminderNotifier() {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") sync();
     });
+    const offReload = onReload((target) =>
+      target === "notifications" || target === "everything" ? syncPhoneReminders({ askPermission: false }) : undefined,
+    );
     return () => {
       unsubscribe();
+      offReload();
       subscription.remove();
       if (timer) clearTimeout(timer);
     };

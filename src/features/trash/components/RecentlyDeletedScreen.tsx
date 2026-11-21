@@ -1,8 +1,9 @@
 import { Trash2 } from "lucide-react-native";
+import { type ReactNode, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useSettings } from "@/providers/SettingsProvider";
-import { Button, EmptyState, ErrorText, Muted } from "@/shared/components/controls";
+import { Button, EmptyState, ErrorText, Muted, SegmentedControl } from "@/shared/components/controls";
 import { MoneyText } from "@/shared/components/MoneyText";
 import { formatDateTime } from "@/shared/lib/dates";
 import { font, spacing, useAppTheme } from "@/shared/theme/theme";
@@ -51,8 +52,59 @@ function Row({ item }: { item: TrashItem }) {
   );
 }
 
-/** Sidebar → Recently deleted: everything deleted in the last 2 days. */
-export function RecentlyDeletedScreen() {
+export type BinTab = "deleted" | "archived";
+
+/**
+ * Sidebar → Recently deleted. Two tabs: everything deleted in the last 2 days, and
+ * Archived (`archivedSection`, composed by the route from the features that archive).
+ * Archived items can only be restored, never deleted for good.
+ */
+export function RecentlyDeletedScreen({ archivedSection, initialTab = "deleted" }: { archivedSection?: ReactNode; initialTab?: BinTab }) {
+  const [tab, setTab] = useState<BinTab>(initialTab);
+  // Opening the screen again with ?tab=archived (Accounts → Archived accounts) switches tab.
+  const [requested, setRequested] = useState(initialTab);
+  if (requested !== initialTab) {
+    setRequested(initialTab);
+    setTab(initialTab);
+  }
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={styles.tabs}>
+        <SegmentedControl<BinTab>
+          options={[
+            { value: "deleted", label: "Recently deleted" },
+            { value: "archived", label: "Archived" },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+      </View>
+      {tab === "deleted" ? <DeletedList /> : <ArchivedTab>{archivedSection}</ArchivedTab>}
+    </View>
+  );
+}
+
+function ArchivedTab({ children }: { children: ReactNode }) {
+  return (
+    <ScrollView contentContainerStyle={styles.list}>
+      <View style={styles.intro}>
+        <Muted>
+          Archived accounts aren&apos;t offered when adding records and aren&apos;t part of Total balance. Records that
+          only use them are hidden from Records, Analysis and Budget, but debts, credits and savings still count their
+          payments.
+        </Muted>
+        <Muted>
+          Archived categories aren&apos;t offered when adding records or budgets. Their past records still show and
+          count.
+        </Muted>
+        <Muted>Archived items can&apos;t be deleted, so your records stay consistent. Restore brings one back.</Muted>
+      </View>
+      {children}
+    </ScrollView>
+  );
+}
+
+function DeletedList() {
   const { colors } = useAppTheme();
   const { data } = useTrashList();
   const empty = useEmptyTrash();
@@ -92,6 +144,7 @@ export function RecentlyDeletedScreen() {
 
 const styles = StyleSheet.create({
   list: { paddingBottom: spacing.xxl },
+  tabs: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
   intro: { padding: spacing.lg, gap: spacing.md },
   row: { marginHorizontal: spacing.lg, marginBottom: spacing.sm, padding: spacing.md, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, gap: spacing.sm },
   top: { flexDirection: "row", gap: spacing.md },

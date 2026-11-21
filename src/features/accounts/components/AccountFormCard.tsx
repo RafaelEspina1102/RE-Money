@@ -58,7 +58,7 @@ export function AccountFormCard({
     Alert.alert(
       initial.hasEntries ? "Archive this account?" : "Delete this account?",
       initial.hasEntries
-        ? "It has transactions, so it will be archived: hidden from new transactions but kept in history and totals."
+        ? "It has transactions, so it will be archived instead. It leaves Total balance, and records that only use it are hidden. Debts, credits and savings keep their payments. Restore it any time from Recently deleted → Archived."
         : "This account has no transactions and will be removed.",
       [
         { text: "Cancel", style: "cancel" },

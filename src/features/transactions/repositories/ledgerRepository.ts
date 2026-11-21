@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { type AnyColumn, and, eq, inArray, type SQL, sql } from "drizzle-orm";
 
 import type { DbExecutor } from "@/db/client";
 import { transactionEntries, transactions, type TransactionType } from "@/db/schema";
@@ -220,10 +220,19 @@ export function countAccountEntries(ex: DbExecutor, accountId: number): number {
 /**
  * Balance of every account as of a local date (inclusive). See architecture §10.3.
  * `kind` limits it to regular (`cash`) or `credit` accounts; a credit account's
- * balance is its available credit, which is not the user's money.
+ * balance is its available credit, which is not the user's money. `activeOnly`
+ * leaves out archived accounts (owner decision 2026-11-21: they are not part of
+ * Total balance). `accountIds` (when non-empty) keeps only those accounts.
  */
-export function accountBalancesAsOf(ex: DbExecutor, asOfDate: string, kind?: "cash" | "credit"): Map<number, number> {
-  const kindFilter = kind ? sql`WHERE a.kind = ${kind}` : sql``;
+export function accountBalancesAsOf(
+  ex: DbExecutor,
+  asOfDate: string,
+  filter: { kind?: "cash" | "credit"; activeOnly?: boolean; accountIds?: number[] } = {},
+): Map<number, number> {
+  const conditions = [sql`1 = 1`];
+  if (filter.kind) conditions.push(sql`a.kind = ${filter.kind}`);
+  if (filter.activeOnly) conditions.push(sql`a.archived_at IS NULL`);
+  if (filter.accountIds?.length) conditions.push(sql`a.id IN (${idList(filter.accountIds)})`);
   const rows = ex.all<{ id: number; balance: number }>(sql`
     SELECT a.id AS id,
       (CASE WHEN a.opened_on <= ${asOfDate} THEN a.opening_balance_minor ELSE 0 END)
@@ -233,24 +242,71 @@ export function accountBalancesAsOf(ex: DbExecutor, asOfDate: string, kind?: "ca
           JOIN transactions t ON t.id = e.transaction_id
           WHERE e.account_id = a.id AND t.local_date <= ${asOfDate}
         ), 0) AS balance
-    FROM accounts a ${kindFilter}
+    FROM accounts a WHERE ${sql.join(conditions, sql` AND `)}
   `);
   return new Map(rows.map((row) => [row.id, Number(row.balance)]));
 }
 
-/** Sum of ordinary income/expense amounts, optionally limited to a period and/or up to a date. */
+function idList(ids: number[]): SQL {
+  return sql.join(
+    ids.map((id) => sql`${id}`),
+    sql`, `,
+  );
+}
+
+/**
+ * SQL condition: the transaction whose id is `txId` is shown in Records and counted
+ * in totals, analysis and budgets. Records that only move money on archived
+ * accounts are hidden (owner decision 2026-11-21); one that also touches an active
+ * account (e.g. a transfer to it) stays, so that account's balance still adds up.
+ * Records with no entries (a debt recorded without an account) always show.
+ * Hiding changes no data: debt, credit and savings progress still count them.
+ */
+export function visibleTransactionSql(txId: SQL | AnyColumn): SQL {
+  return sql`(
+    EXISTS (SELECT 1 FROM transaction_entries ve JOIN accounts va ON va.id = ve.account_id
+      WHERE ve.transaction_id = ${txId} AND va.archived_at IS NULL)
+    OR NOT EXISTS (SELECT 1 FROM transaction_entries ve WHERE ve.transaction_id = ${txId})
+  )`;
+}
+
+/** Records/Accounts filter, already resolved to exact IDs. Empty lists mean "no filter". */
+export interface LedgerFilter {
+  /** Keep transactions with an entry on one of these accounts. */
+  accountIds?: number[];
+  /** Keep income/expense in exactly these categories (transfers and linked records drop out). */
+  categoryIds?: number[];
+}
+
+/** SQL conditions for a filter, for the transaction whose id is `txId` and category is `categoryId`. */
+export function filterConditionsSql(filter: LedgerFilter, txId: SQL | AnyColumn, categoryId: SQL | AnyColumn): SQL[] {
+  const conditions: SQL[] = [];
+  if (filter.accountIds?.length) {
+    conditions.push(sql`EXISTS (SELECT 1 FROM transaction_entries fe
+      WHERE fe.transaction_id = ${txId} AND fe.account_id IN (${idList(filter.accountIds)}))`);
+  }
+  if (filter.categoryIds?.length) conditions.push(sql`${categoryId} IN (${idList(filter.categoryIds)})`);
+  return conditions;
+}
+
+/**
+ * Sum of ordinary income/expense amounts, optionally limited to a period, up to a
+ * date, and by a Records/Accounts filter. Hidden records (archived accounts only) are left out.
+ */
 export function sumByType(
   ex: DbExecutor,
-  options: { period?: string; upToDate?: string },
+  options: { period?: string; upToDate?: string; filter?: LedgerFilter },
 ): { income: number; expense: number } {
-  const periodFilter = options.period ? sql`AND period = ${options.period}` : sql``;
-  const dateFilter = options.upToDate ? sql`AND local_date <= ${options.upToDate}` : sql``;
+  const conditions = [sql`t.type IN ('income', 'expense')`, visibleTransactionSql(sql.raw("t.id"))];
+  if (options.period) conditions.push(sql`t.period = ${options.period}`);
+  if (options.upToDate) conditions.push(sql`t.local_date <= ${options.upToDate}`);
+  if (options.filter) conditions.push(...filterConditionsSql(options.filter, sql.raw("t.id"), sql.raw("t.category_id")));
   const row = ex.get<{ income: number | null; expense: number | null }>(sql`
     SELECT
-      SUM(CASE WHEN type = 'income' THEN amount_minor ELSE 0 END) AS income,
-      SUM(CASE WHEN type = 'expense' THEN amount_minor ELSE 0 END) AS expense
-    FROM transactions
-    WHERE type IN ('income', 'expense') ${periodFilter} ${dateFilter}
+      SUM(CASE WHEN t.type = 'income' THEN t.amount_minor ELSE 0 END) AS income,
+      SUM(CASE WHEN t.type = 'expense' THEN t.amount_minor ELSE 0 END) AS expense
+    FROM transactions t
+    WHERE ${sql.join(conditions, sql` AND `)}
   `);
   return { income: Number(row?.income ?? 0), expense: Number(row?.expense ?? 0) };
 }
