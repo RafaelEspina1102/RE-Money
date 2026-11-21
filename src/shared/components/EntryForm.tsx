@@ -16,6 +16,7 @@ import { evaluateAmountExpression, minorToInput } from "@/shared/lib/money";
 import { font, radius, spacing, useAppTheme } from "@/shared/theme/theme";
 
 import { AmountDisplay, AmountKeypad, applyKey } from "./AmountKeypad";
+import { BalancePreview, type BalancePreviewRow } from "./BalancePreview";
 import type { AccountChoice } from "./MovementForm";
 
 export type EntryType = "income" | "expense" | "transfer";
@@ -64,10 +65,31 @@ export interface EntryFormProps {
   extra?: ReactNode;
   extraValid?: boolean;
   extraDirty?: boolean;
+  /**
+   * `initial` is a saved transaction already counted in the account balances (default). Recurrences
+   * pass `false`: their template never moved any money.
+   */
+  initialAffectsBalance?: boolean;
   pending: boolean;
   error: string | null;
   /** Resolve `true` when saved; the screen then closes. */
   onSubmit: (values: EntryValues) => Promise<boolean>;
+}
+
+/** How an entry changes each account's balance (positive increases it). */
+function balanceEffect(entry: Pick<EntryValues, "type" | "amountMinor" | "accountId" | "toAccountId">): Map<number, number> {
+  const effect = new Map<number, number>();
+  const amount = entry.amountMinor ?? 0;
+  const add = (id: number | null, delta: number) => {
+    if (id !== null) effect.set(id, (effect.get(id) ?? 0) + delta);
+  };
+  if (entry.type === "income") add(entry.accountId, amount);
+  else if (entry.type === "expense") add(entry.accountId, -amount);
+  else {
+    add(entry.accountId, -amount);
+    add(entry.toAccountId, amount);
+  }
+  return effect;
 }
 
 /**
@@ -89,6 +111,7 @@ export function EntryForm({
   extra,
   extraValid = true,
   extraDirty = false,
+  initialAffectsBalance = true,
   pending,
   error,
   onSubmit,
@@ -164,10 +187,31 @@ export function EntryForm({
     indent: category.depth === 1,
   }));
   const tone = type === "income" ? "income" : type === "expense" ? "expense" : "neutral";
-  // Projected balance of the account money leaves (expense / transfer source).
-  const source = type !== "income" ? accounts.find((account) => account.id === accountId) : undefined;
-  const reclaimed =
-    initial && initial.type !== "income" && initial.accountId === accountId ? initial.amountMinor : 0;
+  // Balance preview: updates on every key. An unfinished expression ("100+") previews what's typed so far.
+  const previewMinor = Math.max(evaluateAmountExpression(expression.replace(/[+\-−\s]+$/, ""), currency.exponent) ?? 0, 0);
+  const newEffect = balanceEffect({ type, amountMinor: previewMinor, accountId, toAccountId });
+  // Editing a saved transaction: its old amount is already in the balances, so take it back out first.
+  const oldEffect = initial && initialAffectsBalance ? balanceEffect(initial) : new Map<number, number>();
+  const previewIds = [accountId, type === "transfer" && toAccountId !== accountId ? toAccountId : null];
+  const previewRows: BalancePreviewRow[] = previewIds.flatMap((id) => {
+    const account = id === null ? undefined : accounts.find((candidate) => candidate.id === id);
+    if (!account) return [];
+    return [
+      {
+        accountId: account.id,
+        accountName: account.name,
+        icon: account.icon,
+        color: account.color,
+        currentMinor: account.balanceMinor,
+        afterMinor: account.balanceMinor - (oldEffect.get(account.id) ?? 0) + (newEffect.get(account.id) ?? 0),
+        credit: account.kind === "credit",
+      },
+    ];
+  });
+  // The low-balance warning watches the account money leaves (expense / transfer source).
+  const source = type !== "income" ? previewRows.find((row) => row.accountId === accountId) : undefined;
+  // Balances are in the home currency, so skip the preview for foreign amounts.
+  const showPreview = !amountCurrency && previewRows.length > 0;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
@@ -265,6 +309,15 @@ export function EntryForm({
           style={[styles.note, { color: colors.text, backgroundColor: colors.surfaceAlt }]}
         />
 
+        {showPreview ? (
+          <View style={[styles.date, styles.preview]}>
+            <BalancePreview rows={previewRows} />
+            {source && previewMinor > 0 ? (
+              <NegativeBalanceWarning accountName={source.accountName} resultMinor={source.afterMinor} credit={source.credit} />
+            ) : null}
+          </View>
+        ) : null}
+
         {createsCredit ? (
           <View style={[styles.notice, { backgroundColor: colors.surfaceAlt }]}>
             <Muted>
@@ -278,16 +331,6 @@ export function EntryForm({
           </View>
         ) : null}
         {renderAmountAccessory ? <View style={styles.date}>{renderAmountAccessory(amountMinor)}</View> : null}
-        {/* The balance warning compares home-currency amounts, so skip it for foreign amounts. */}
-        {!amountCurrency && source && amountMinor && amountMinor > 0 ? (
-          <View style={styles.date}>
-            <NegativeBalanceWarning
-              accountName={source.name}
-              resultMinor={source.balanceMinor + reclaimed - amountMinor}
-              credit={source.kind === "credit"}
-            />
-          </View>
-        ) : null}
         <AmountDisplay expression={expression} tone={tone} currencyOverride={amountCurrency ?? undefined} />
         <AmountKeypad onKey={(key) => setExpression((current) => applyKey(current, key, currency.exponent))} />
 
@@ -332,6 +375,7 @@ const styles = StyleSheet.create({
     fontSize: font.body,
   },
   date: { paddingHorizontal: spacing.lg },
+  preview: { gap: spacing.sm },
   hint: { paddingHorizontal: spacing.lg, fontSize: font.small },
   hintBox: { paddingHorizontal: spacing.lg },
 });

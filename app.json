@@ -2,7 +2,7 @@
   "expo": {
     "name": "RE-Money",
     "slug": "RE-Money",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "remoney",
@@ -20,7 +20,7 @@
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
       "package": "com.rafael.remoney",
-      "versionCode": 7
+      "versionCode": 8
     },
     "web": {
       "output": "server",

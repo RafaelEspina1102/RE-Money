@@ -91,6 +91,7 @@ export function RecurrenceForm({
       expenseCategories={expenseCategories}
       allowedTypes={transfer ? ["transfer"] : ["income", "expense"]}
       typeLocked={initial !== null}
+      initialAffectsBalance={false}
       dateLabel="Starts on"
       amountCurrency={foreign ? { symbol: `${foreign.code} `, exponent: foreign.exponent } : null}
       renderAmountAccessory={
