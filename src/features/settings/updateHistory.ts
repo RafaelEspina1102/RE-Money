@@ -26,7 +26,7 @@ export const UPDATE_HISTORY: UpdateEntry[] = [
   {
     version: "1.6.0",
     build: 9,
-    date: null,
+    date: "2026-12-03",
     changes: [
       { type: "new", text: "Tutorial: opens the first time you use the app and shows how it works, with examples you can tap (e.g. borrowing with or without an account). It only uses sample amounts." },
       { type: "new", text: "Settings → Tutorial: restart it any time, or open one topic: debts, credit cards, savings, budget, analysis, recurrences, reminders, records or backup." },
