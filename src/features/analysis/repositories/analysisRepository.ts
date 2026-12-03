@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import type { DbExecutor } from "@/db/client";
 import type { CategoryKind, TransactionType } from "@/db/schema";
 
-import { visibleTransactionSql } from "../../transactions/repositories/ledgerRepository";
+import { ledgerPartsSql, visibleTransactionSql } from "../../transactions/repositories/ledgerRepository";
 
 /** Records that only use archived accounts are hidden from analysis, as in Records. */
 const VISIBLE = visibleTransactionSql(sql.raw("t.id"));
@@ -17,15 +17,15 @@ export interface CategoryTotalRow {
 }
 
 /**
- * Ordinary income/expense grouped by top-level category (children roll into
- * their parent). Categories hidden from reports — or whose parent is hidden —
+ * Income/expense (debt extras included) grouped by top-level category (children
+ * roll into their parent). Categories hidden from reports — or whose parent is hidden —
  * are excluded, like MoneyWallet's `show_report`.
  */
 export function categoryTotals(ex: DbExecutor, kind: CategoryKind, period: string): CategoryTotalRow[] {
   return ex.all<CategoryTotalRow>(sql`
     SELECT root.id AS rootId, root.name AS rootName, root.icon AS rootIcon, root.color AS rootColor,
       SUM(t.amount_minor) AS total
-    FROM transactions t
+    FROM ${ledgerPartsSql} t
     JOIN categories c ON c.id = t.category_id
     JOIN categories root ON root.id = COALESCE(c.parent_id, c.id)
     WHERE t.type = ${kind} AND t.period = ${period}
@@ -37,10 +37,11 @@ export function categoryTotals(ex: DbExecutor, kind: CategoryKind, period: strin
   `);
 }
 
+/** Every movement by type; a debt payment's extra counts as expense/income, the rest as the payment. */
 export function typeTotals(ex: DbExecutor, period: string): { type: TransactionType; total: number; count: number }[] {
   return ex.all(sql`
     SELECT type, SUM(amount_minor) AS total, COUNT(*) AS count
-    FROM transactions t WHERE period = ${period}
+    FROM ${ledgerPartsSql} t WHERE period = ${period}
       AND ${VISIBLE}
       -- Spending on a credit account moves no cash until the credit is paid.
       AND NOT (
@@ -66,7 +67,7 @@ export function monthlyTotals(
     SELECT t.period AS period,
       SUM(CASE WHEN t.type = 'income' THEN t.amount_minor ELSE 0 END) AS income,
       SUM(CASE WHEN t.type = 'expense' THEN t.amount_minor ELSE 0 END) AS expense
-    FROM transactions t
+    FROM ${ledgerPartsSql} t
     JOIN categories c ON c.id = t.category_id
     LEFT JOIN categories p ON p.id = c.parent_id
     WHERE t.type IN ('income', 'expense')

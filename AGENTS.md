@@ -41,7 +41,7 @@
 - Money is integer minor units (`*_minor`), never floats/REAL.
 - Account balances and totals are derived from ledger entries. Never add stored balance, spent, or outstanding columns.
 - All financial writes are atomic Drizzle transactions wrapped with `withWriteLock`.
-- Transfers must not affect income, expense, or budget. Debt, credit, and savings movements belong in the separate Cash Flow analysis, not ordinary income/expense.
+- Transfers must not affect income, expense, or budget. Debt, credit, and savings movements belong in the separate Cash Flow analysis, not ordinary income/expense. One exception: what is paid/received beyond a debt's amount is an expense/income (derived, never stored; `docs/features/debts.md` → Extras).
 - Linked debt/credit/savings transactions cannot be deleted from Records; edit or delete them via the owning feature.
 - Every delete must call `captureToTrash(tx, …)` (src/features/trash) inside the same `runWrite`, before deleting, so it can be undone for 2 days. Never add a "deleted" flag column; deleted rows live only in the `trash` table.
 - Credit accounts (`accounts.kind = 'credit'`, limit = opening balance) are spent/transferred *from* only; every such expense/transfer creates a credit (`credits.source_transaction_id`) via `insertOrdinaryTransaction`, and its payments replenish the account. Excluded from Total balance. See `docs/features/debts.md`.

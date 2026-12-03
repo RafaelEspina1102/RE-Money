@@ -20,7 +20,7 @@ export function RecordRowView({ row }: { row: RecordRow }) {
     <Pressable
       accessibilityRole="button"
       accessibilityHint="Opens the record"
-      onPress={() => router.push({ pathname: "/record", params: { id: String(row.id) } })}
+      onPress={() => router.push({ pathname: "/record", params: { id: String(row.id), part: row.part } })}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.surfaceAlt : colors.surface }]}
     >
       <IconBadge name={row.icon} color={row.color} />
@@ -59,7 +59,7 @@ export function RecordsScreen({ hasAccounts, filter = NO_FILTER }: { hasAccounts
   return (
     <SectionList
       sections={sections}
-      keyExtractor={(row) => String(row.id)}
+      keyExtractor={(row) => `${row.id}-${row.part}`}
       contentContainerStyle={styles.list}
       renderSectionHeader={({ section }) => (
         <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>

@@ -4,7 +4,7 @@ import { Alert, StyleSheet, Text, View } from "react-native";
 import { useSettings } from "@/providers/SettingsProvider";
 import { Button, ErrorText, Muted, SectionHeader } from "@/shared/components/controls";
 import { FloatingCard } from "@/shared/components/FloatingCard";
-import { MoneyText } from "@/shared/components/MoneyText";
+import { MoneyText, useFormatMoney } from "@/shared/components/MoneyText";
 import { MovementHistory } from "@/shared/components/MovementHistory";
 import { ProgressBar } from "@/shared/components/ProgressBar";
 import { formatLocalDate } from "@/shared/lib/dates";
@@ -21,6 +21,7 @@ export function DebtDetailCard({ id }: { id: number }) {
   const { data } = useDebtDetail(id);
   const { colors } = useAppTheme();
   const { currency } = useSettings();
+  const formatMoney = useFormatMoney();
   const deletePayment = useDeleteDebtPayment();
   const archive = useSetDebtArchived();
   const destroy = useDeleteDebtWithHistory();
@@ -76,10 +77,15 @@ export function DebtDetailCard({ id }: { id: number }) {
         <MoneyText minor={data.outstandingMinor} style={styles.amount} />
       </View>
       {data.overpaidMinor > 0 ? (
-        <View style={styles.line}>
-          <Text style={{ color: colors.textMuted }}>{borrowed ? "Paid more than borrowed" : "Received more than lent"}</Text>
-          <MoneyText minor={data.overpaidMinor} style={styles.amount} />
-        </View>
+        <>
+          <View style={styles.line}>
+            <Text style={{ color: colors.textMuted }}>{borrowed ? "Paid more than borrowed" : "Received more than lent"}</Text>
+            <MoneyText minor={data.overpaidMinor} tone={tone} style={styles.amount} />
+          </View>
+          <Muted>
+            Counted as {borrowed ? "an expense" : "income"} under {data.extraCategoryName}.
+          </Muted>
+        </>
       ) : null}
       {data.dueDate ? (
         <Muted style={data.overdue ? { color: colors.expense } : undefined}>
@@ -100,6 +106,10 @@ export function DebtDetailCard({ id }: { id: number }) {
       <MovementHistory
         items={data.movements.map((movement) => ({
           ...movement,
+          detail:
+            movement.extraMinor > 0
+              ? `${formatMoney(movement.extraMinor)} of this is ${borrowed ? "an expense" : "income"} (${data.extraCategoryName})`
+              : null,
           tone: movement.type === "debt_borrow" || movement.type === "debt_collect" ? "income" : "expense",
         }))}
         onDelete={(transactionId) => void deletePayment.mutate(transactionId)}

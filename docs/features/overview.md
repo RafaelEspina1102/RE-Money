@@ -19,8 +19,8 @@ Income, Total Balance) and adds a mode dropdown:
 
 | Mode | What it shows | Rows included |
 |---|---|---|
-| **Expense overview** | Donut + legend + breakdown (category, amount, %) for the selected month. | `type = expense`, category `show_in_reports = 1`, subcategories rolled into their parent. |
-| **Income overview** | Same, for income. | `type = income`, same rules. |
+| **Expense overview** | Donut + legend + breakdown (category, amount, %) for the selected month. | `type = expense` and extras paid on debts, category `show_in_reports = 1`, subcategories rolled into their parent. |
+| **Income overview** | Same, for income. | `type = income` and extras received on lendings, same rules. |
 | **Cash flow** | Inflow / outflow / net for the month, grouped by movement (income, expense, borrowed, lent, repaid, collected, credit paid, saved, withdrawn), transfers listed as internal. | All types. Explains that borrowing is not income and saving is not an expense. |
 
 Below every mode, a **6-month trend** (MoneyWallet's monthly overview) ends at the selected month and
@@ -32,7 +32,8 @@ Differences from MoneyWallet, on purpose:
 
 - Periods are calendar months only (`period = YYYY-MM`), matching Records and Budget.
 - Debt, credit and savings movements never enter the income/expense donut (owner decision §2.2); they
-  appear only in Cash flow.
+  appear only in Cash flow. Exception (2026-12-03): what is paid or received beyond a debt's amount is an
+  expense/income (see [debts.md](./debts.md#extras-owner-rule-2026-12-03)).
 - Percentages use largest-remainder rounding so they add up to 100%.
 - Future-dated transactions appear in their own (future) month, as they do in Records.
 

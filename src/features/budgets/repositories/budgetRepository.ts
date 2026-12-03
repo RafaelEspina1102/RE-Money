@@ -3,7 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbExecutor } from "@/db/client";
 import { budgets } from "@/db/schema";
 
-import { visibleTransactionSql } from "../../transactions/repositories/ledgerRepository";
+import { ledgerPartsSql, visibleTransactionSql } from "../../transactions/repositories/ledgerRepository";
 
 export type BudgetRow = typeof budgets.$inferSelect;
 
@@ -49,11 +49,11 @@ export function listBudgetPeriods(ex: DbExecutor): { period: string; count: numb
     .all();
 }
 
-/** Expense spent per top-level category for a period (children roll up). */
+/** Expense spent per top-level category for a period (children roll up, debt extras included). */
 export function expenseByRootCategory(ex: DbExecutor, period: string): Map<number, number> {
   const rows = ex.all<{ rootId: number; total: number }>(sql`
     SELECT COALESCE(c.parent_id, c.id) AS rootId, SUM(t.amount_minor) AS total
-    FROM transactions t JOIN categories c ON c.id = t.category_id
+    FROM ${ledgerPartsSql} t JOIN categories c ON c.id = t.category_id
     WHERE t.type = 'expense' AND t.period = ${period}
       AND ${visibleTransactionSql(sql.raw("t.id"))}
     GROUP BY rootId

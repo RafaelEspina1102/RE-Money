@@ -24,6 +24,15 @@ export interface UpdateEntry {
 
 export const UPDATE_HISTORY: UpdateEntry[] = [
   {
+    version: "1.5.1",
+    build: 9,
+    date: null,
+    changes: [
+      { type: "improved", text: "Debts: if you pay more than you borrowed, the extra now counts as an expense (Debt interest). If you receive more than you lent, the extra counts as income (Lending interest). It shows as its own record and is included in Analysis and Budget." },
+      { type: "improved", text: "This also applies to debts you already overpaid or over-collected, so the totals of those months may change." },
+    ],
+  },
+  {
     version: "1.5.0",
     build: 8,
     date: "2026-11-21",

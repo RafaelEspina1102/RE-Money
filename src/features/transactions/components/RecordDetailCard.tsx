@@ -10,12 +10,12 @@ import { formatDateTime, formatLocalDate } from "@/shared/lib/dates";
 import { font, spacing, useAppTheme } from "@/shared/theme/theme";
 
 import { useDeleteTransaction, useRecordDetail } from "../hooks/useTransactions";
-import { TYPE_LABELS } from "../services/recordsService";
+import { type RecordPart, TYPE_LABELS } from "../services/recordsService";
 
 const OWNER_LABEL = { debt: "Debt", credit: "Credit", savings: "Savings" } as const;
 
-export function RecordDetailCard({ id }: { id: number }) {
-  const { data, error } = useRecordDetail(id);
+export function RecordDetailCard({ id, part }: { id: number; part?: RecordPart }) {
+  const { data, error } = useRecordDetail(id, part);
   const { colors } = useAppTheme();
   const { currency } = useSettings();
   const remove = useDeleteTransaction();
@@ -121,6 +121,13 @@ export function RecordDetailCard({ id }: { id: number }) {
       ) : null}
       {data.recurring ? (
         <Muted>Added automatically by a recurrence. Editing or deleting it here doesn&apos;t change the recurrence.</Muted>
+      ) : null}
+      {data.part === "extra" ? (
+        <Muted>
+          {data.type === "expense"
+            ? "This is the part of a repayment that is more than what you borrowed, so it counts as an expense."
+            : "This is the part of a collection that is more than what you lent, so it counts as income."}
+        </Muted>
       ) : null}
       {data.linked ? (
         <Muted>

@@ -16,6 +16,8 @@ export interface HistoryItem {
   accountName: string | null;
   occurredAt: number;
   note: string | null;
+  /** Extra line under the date, e.g. how much of it counts as an expense. */
+  detail?: string | null;
   deletable: boolean;
   /** Tapping the row opens its edit form. */
   editable?: boolean;
@@ -51,6 +53,7 @@ export function MovementHistory({
               {item.accountName ? ` · ${item.accountName}` : " · no account"}
               {item.note ? ` · ${item.note}` : ""}
             </Muted>
+            {item.detail ? <Muted>{item.detail}</Muted> : null}
             {onEdit && item.editable !== false ? <Muted style={{ color: colors.primary }}>Tap to edit</Muted> : null}
           </Pressable>
           <MoneyText minor={item.amountMinor} tone={item.tone} style={{ fontWeight: "700" }} />

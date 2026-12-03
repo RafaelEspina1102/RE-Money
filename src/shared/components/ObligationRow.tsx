@@ -133,7 +133,8 @@ export function ObligationRow({
           {overpaidMinor > 0 ? (
             <Text style={{ color: colors.textMuted, fontSize: font.small }}>
               {tone === "expense" ? "Paid " : "Received "}
-              <MoneyText minor={overpaidMinor} style={{ fontSize: font.small, fontWeight: "700" }} /> more than the amount
+              <MoneyText minor={overpaidMinor} style={{ fontSize: font.small, fontWeight: "700" }} /> more than the amount{" "}
+              {tone === "expense" ? "(expense)" : "(income)"}
             </Text>
           ) : null}
           {dueDate ? (

@@ -114,7 +114,7 @@ This section summarizes the requirements and records how they are interpreted ar
 
 The following decisions remove ambiguities in the original requirements. They are binding for implementation.
 
-1. **Analysis separation.** Debt, lending, credit payments, savings movements, and transfers must not inflate ordinary income or expense totals. Analysis gets a separate Cash Flow view in addition to the Expense and Income views.
+1. **Analysis separation.** Debt, lending, credit payments, savings movements, and transfers must not inflate ordinary income or expense totals. Analysis gets a separate Cash Flow view in addition to the Expense and Income views. **Exception (2026-12-03):** see decision 10.
 2. **Linked record deletion.** A transaction created by a debt, credit, or savings flow is not deletable directly from Records. It must be managed from the owning feature. This keeps the linked entity and its cash movement consistent.
 3. **Editing.** Ordinary income, expense, and transfer transactions support full editing. Linked transactions are edited from their owning feature.
 4. **Savings initial amount.** A savings goal with a non-zero initial amount requires a source account and creates a deposit transaction.
@@ -123,6 +123,7 @@ The following decisions remove ambiguities in the original requirements. They ar
 7. **Accounts and Categories tab headers.** These tabs have no month selector, so their totals are all-time totals. "Total expenses" and "Total income" mean ordinary expenses and ordinary income only.
 8. **Archived accounts (2026-11-21).** An archived account is not part of Total balance, and records that only move money on archived accounts are hidden from Records, header totals, Analysis and Budget. Nothing is deleted; debt, credit and savings progress still count them, and a record that also touches an active account stays visible. Archived accounts and categories live in Recently deleted → Archived and can only be restored, never permanently deleted (an archived category still shows and counts its records). This replaces the earlier rule that reports include archived accounts (§10.3). See `docs/features/transactions.md`.
 9. **Records and Accounts filters (2026-11-21).** Records can be filtered by any mix of accounts and categories; Expense, Income and Total balance follow the filter. The Accounts total can be limited to chosen accounts. See `docs/features/transactions.md`.
+10. **Debt extras (2026-12-03).** Money paid beyond what was borrowed is an expense; money received beyond what was lent is income. The split is derived from the ledger, never stored, uses the automatic categories "Debt interest" / "Lending interest", and applies to past debts too. See `docs/features/debts.md`.
 
 ### 2.3 Explicitly out of scope for v1
 
@@ -1315,7 +1316,7 @@ Effects: with an account, the account balance decreases by `A` and a linked reco
 3. Insert one entry: chosen account `-payment`.
 4. Commit.
 
-Effects: account balance decreases; payable decreases; cash-flow outflow; records show a linked repayment. It is **not an expense** and does not affect budgets.
+Effects: account balance decreases; payable decreases; cash-flow outflow; records show a linked repayment. It is **not an expense** and does not affect budgets, except for the part beyond the principal, which reports count as an expense (2026-12-03, §10.6.5).
 
 #### 10.5.7 Debt collection
 
@@ -1324,7 +1325,7 @@ Effects: account balance decreases; payable decreases; cash-flow outflow; record
 3. Insert one entry: chosen account `+collection`.
 4. Commit.
 
-Effects: account balance increases; receivable decreases; cash-flow inflow; records show a linked collection. It is **not income**.
+Effects: account balance increases; receivable decreases; cash-flow inflow; records show a linked collection. It is **not income**, except for the part beyond the principal, which reports count as income (2026-12-03, §10.6.5).
 
 #### 10.5.8 Credit payment
 
@@ -1380,7 +1381,7 @@ monthly_expense(period) =
   WHERE type = 'expense' AND period = :period
 ```
 
-Transfers, debt events, credit payments, and savings events are excluded by the type filter.
+Transfers, debt events, credit payments, and savings events are excluded by the type filter. Here and in §10.6.4, §10.6.8 and §10.6.9, "transactions" means `ledgerPartsSql`: the same rows with each debt extra (§10.6.5) split off as an `income`/`expense` part.
 
 #### 10.6.3 Total balance at end of month
 
@@ -1420,7 +1421,7 @@ lent_outstanding(debt) =
     WHERE type = 'debt_collect' AND debt_id = :debt
 ```
 
-Outstanding is shown as `max(…, 0)`; anything paid beyond the principal is shown separately as an overpayment (allowed for debts since 2026-11-16, not for credits). If the funding transaction exists, its amount equals the principal by service invariant. If no funding transaction exists, the principal still drives the calculation.
+Outstanding is shown as `max(…, 0)`; anything paid beyond the principal is an overpayment (allowed for debts since 2026-11-16, not for credits) and counts as expense (borrowed) or income (lent) since 2026-12-03. Per payment, oldest first: `extra = min(amount, running_paid − principal)` when positive. If the funding transaction exists, its amount equals the principal by service invariant. If no funding transaction exists, the principal still drives the calculation.
 
 #### 10.6.6 Credit outstanding
 
@@ -2582,11 +2583,11 @@ These are no longer open:
 |---|---|---|
 | A-01 | The app starts with no accounts or categories. | Keep empty states and first-run guidance. Revisit only if user testing shows friction. |
 | A-02 | Negative account balances are allowed with a warning. | Allow them; blocking transfers/expenses would frustrate users who record offline. Do not hide the warning. |
-| A-03 | Debt/credit interest, fees, and write-offs are out of scope. | Record them as ordinary expenses if needed. Add first-class support only if the product requires amortization. |
+| A-03 | Debt/credit interest schedules, fees, and write-offs are out of scope. Interest paid on top of a debt counts as expense/income automatically (2026-12-03). | Record others as ordinary expenses if needed. Add first-class support only if the product requires amortization. |
 | A-04 | Savings progress is not part of Total Balance. | Show it separately in Savings. A future "net worth" card can combine accounts + savings − payables + receivables. |
 | A-05 | ~~Account opening balance is editable only before the first transaction.~~ **Superseded 2026-11-15:** the owner wants it editable at any time. | Implemented: the service allows the edit; derived balances update everywhere. |
 | A-06 | Credit card purchases are not captured; credit is an existing owed balance. | Keep v1 simple. Add purchase capture only with a clear product decision. |
-| A-07 | Partial debt/credit payments are allowed. Credit overpayment is blocked; **debt overpayment is allowed** (owner decision 2026-11-16, e.g. interest). | Implemented. |
+| A-07 | Partial debt/credit payments are allowed. Credit overpayment is blocked; **debt overpayment is allowed** (owner decision 2026-11-16, e.g. interest) and the extra counts as expense/income (2026-12-03). | Implemented. |
 | A-08 | Budget "Total spent" means spending in budgeted categories. Unbudgeted categories have their own subtotal. | Show both clearly so the user is not misled. |
 | A-09 | Accounts/Categories header totals are all-time. | Keep all-time because those tabs have no month selector. |
 | A-10 | Budget copy merges into the target month and asks before overwriting existing limits. | Implement merge + confirmation; never silently overwrite. |
@@ -2654,13 +2655,13 @@ If implementation begins from an existing Expo scaffold, check the following bef
 | Add transfer | −A / +A | Yes | No | Internal | No | No | No | No |
 | Borrow with account | +A | Yes | No | Inflow +A | No | +A | No | No |
 | Lend with account | −A | Yes | No | Outflow −A | No | +A (receivable) | No | No |
-| Repay debt | −A | Yes | No | Outflow −A | No | −A | No | No |
-| Collect debt | +A | Yes | No | Inflow +A | No | −A (receivable) | No | No |
+| Repay debt | −A | Yes | Extra only (expense) | Outflow −A | Extra only | −A | No | No |
+| Collect debt | +A | Yes | Extra only (income) | Inflow +A | No | −A (receivable) | No | No |
 | Pay credit | −A | Yes | No | Outflow −A | No | No | −A | No |
 | Save deposit | −A | Yes | No | Outflow −A | No | No | No | +A |
 | Save withdrawal | +A | Yes | No | Inflow +A | No | No | No | −A |
 | Edit ordinary | Recompute | Update | Recompute | Recompute | Recompute | No | No | No |
 | Delete ordinary | Recompute | Remove | Recompute | Recompute | Recompute | No | No | No |
-| Edit/delete linked | Recompute | Update | No | Recompute | No | Recompute | Recompute | Recompute |
+| Edit/delete linked | Recompute | Update | Debt extras recompute | Recompute | Debt extras recompute | Recompute | Recompute | Recompute |
 
 All "recompute" values are derived from the ledger; no manual aggregate update is required.

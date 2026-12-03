@@ -8,6 +8,7 @@ import { findIntegrityViolations } from "@/db/diagnostics";
 import { CURRENT_SCHEMA_VERSION, readSnapshot, serializeDatabase } from "@/db/snapshot";
 import { AppError, validationError } from "@/shared/lib/errors";
 
+import { ensureDebtExtraCategories } from "../../debts/services/debtExtraService";
 import {
   BACKUP_TABLES,
   type BackupData,
@@ -258,6 +259,8 @@ export async function restoreBackup(envelope: BackupEnvelope): Promise<void> {
   const clean = validateBackup(envelope);
   return runWrite((tx) => {
     replaceAllData(tx, clean.data);
+    // Backups from before 2026-12-03 have no categories for debt extras.
+    ensureDebtExtraCategories(tx);
     const violations = findIntegrityViolations(tx);
     if (violations.length > 0) {
       fail(`its records are inconsistent (${violations[0].check}).`);

@@ -6,6 +6,7 @@ import type { TrashKind } from "@/db/schema";
 import { type DataTableKey, INSERT_ORDER, insertRows, selectRows, type StoredRow } from "@/db/tables";
 import { invalidStateError, notFoundError } from "@/shared/lib/errors";
 
+import { ensureDebtExtraCategories } from "../../debts/services/debtExtraService";
 import {
   deleteAllTrash,
   deleteExpiredTrash,
@@ -141,6 +142,7 @@ export async function restoreFromTrash(id: number): Promise<void> {
       throw error;
     }
     for (const update of payload.updates ?? []) applyUpdate(tx, update);
+    ensureDebtExtraCategories(tx);
     const violations = findIntegrityViolations(tx);
     if (violations.length > 0) {
       throw invalidStateError(`Can't restore: it no longer fits your current records (${violations[0].check}).`);

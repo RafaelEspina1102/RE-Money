@@ -199,12 +199,77 @@ export function sumLinkedByEntity(
   `);
 }
 
+/** Settings holding the automatic category of debt extras (see `debtExtraService`). */
+export const DEBT_EXTRA_CATEGORY_SETTING = {
+  expense: "debt_extra_expense_category",
+  income: "debt_extra_income_category",
+} as const;
+
+/**
+ * Debt extras (owner decision 2026-12-03): money paid beyond what was borrowed is an
+ * expense, money received beyond what was lent is income. Derived, never stored: a
+ * debt's payments are taken oldest first, and whatever goes past the principal is the
+ * extra of the payment that went past it. One row per payment that has an extra.
+ */
+export const debtExtrasSql: SQL = sql`
+  SELECT id, type, extra_minor, local_date, period, category_id FROM (
+    SELECT p.id AS id,
+      CASE p.type WHEN 'debt_repay' THEN 'expense' ELSE 'income' END AS type,
+      p.local_date AS local_date, p.period AS period,
+      (SELECT CAST(s.value AS INTEGER) FROM app_settings s WHERE s.key =
+        CASE p.type WHEN 'debt_repay' THEN ${sql.raw(`'${DEBT_EXTRA_CATEGORY_SETTING.expense}'`)}
+        ELSE ${sql.raw(`'${DEBT_EXTRA_CATEGORY_SETTING.income}'`)} END) AS category_id,
+      MIN(p.amount_minor, SUM(p.amount_minor) OVER (
+        PARTITION BY p.debt_id ORDER BY p.occurred_at, p.id ROWS UNBOUNDED PRECEDING
+      ) - d.principal_minor) AS extra_minor
+    FROM transactions p JOIN debts d ON d.id = p.debt_id
+    WHERE p.type IN ('debt_repay', 'debt_collect')
+  ) WHERE extra_minor > 0`;
+
+/**
+ * Use as `FROM ${ledgerPartsSql} t` instead of `transactions t` in every income/expense,
+ * budget or cash-flow report. Same rows, except a debt payment with an extra is split
+ * into its debt part (left out when 0) and an `expense`/`income` part with a category.
+ * The parts add up to the payment, and both keep its `id`.
+ */
+export const ledgerPartsSql: SQL = sql`(
+  SELECT m.id AS id, m.type AS type, m.amount_minor - COALESCE(x.extra_minor, 0) AS amount_minor,
+    m.local_date AS local_date, m.period AS period, m.category_id AS category_id
+  FROM transactions m LEFT JOIN (${debtExtrasSql}) x ON x.id = m.id
+  WHERE m.amount_minor > COALESCE(x.extra_minor, 0)
+  UNION ALL
+  SELECT x.id, x.type, x.extra_minor, x.local_date, x.period, x.category_id FROM (${debtExtrasSql}) x
+)`;
+
+/** SQL: the category of a transaction, or of its debt extra. */
+export function categoryOrExtraSql(txId: SQL | AnyColumn, categoryId: SQL | AnyColumn): SQL {
+  return sql`COALESCE(${categoryId}, (SELECT x.category_id FROM (${debtExtrasSql}) x WHERE x.id = ${txId}))`;
+}
+
+export interface DebtExtra {
+  type: "income" | "expense";
+  extraMinor: number;
+  categoryId: number | null;
+}
+
+/** Payments that include an extra, by transaction ID. */
+export function listDebtExtras(ex: DbExecutor): Map<number, DebtExtra> {
+  const rows = ex.all<{ id: number; type: DebtExtra["type"]; extra: number; categoryId: number | null }>(
+    sql`SELECT x.id AS id, x.type AS type, x.extra_minor AS extra, x.category_id AS categoryId FROM (${debtExtrasSql}) x`,
+  );
+  return new Map(
+    rows.map((row) => [
+      Number(row.id),
+      { type: row.type, extraMinor: Number(row.extra), categoryId: row.categoryId === null ? null : Number(row.categoryId) },
+    ]),
+  );
+}
+
+/** Records in this category, including debt extras counted under it. */
 export function countCategoryUsage(ex: DbExecutor, categoryId: number): number {
-  const row = ex
-    .select({ count: sql<number>`COUNT(*)` })
-    .from(transactions)
-    .where(eq(transactions.categoryId, categoryId))
-    .get();
+  const row = ex.get<{ count: number }>(
+    sql`SELECT COUNT(*) AS count FROM ${ledgerPartsSql} t WHERE t.category_id = ${categoryId}`,
+  );
   return Number(row?.count ?? 0);
 }
 
@@ -290,8 +355,8 @@ export function filterConditionsSql(filter: LedgerFilter, txId: SQL | AnyColumn,
 }
 
 /**
- * Sum of ordinary income/expense amounts, optionally limited to a period, up to a
- * date, and by a Records/Accounts filter. Hidden records (archived accounts only) are left out.
+ * Sum of income/expense amounts (debt extras included), optionally limited to a period, up
+ * to a date, and by a Records/Accounts filter. Hidden records (archived accounts only) are left out.
  */
 export function sumByType(
   ex: DbExecutor,
@@ -305,7 +370,7 @@ export function sumByType(
     SELECT
       SUM(CASE WHEN t.type = 'income' THEN t.amount_minor ELSE 0 END) AS income,
       SUM(CASE WHEN t.type = 'expense' THEN t.amount_minor ELSE 0 END) AS expense
-    FROM transactions t
+    FROM ${ledgerPartsSql} t
     WHERE ${sql.join(conditions, sql` AND `)}
   `);
   return { income: Number(row?.income ?? 0), expense: Number(row?.expense ?? 0) };

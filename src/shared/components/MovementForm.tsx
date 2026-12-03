@@ -50,6 +50,7 @@ export function MovementForm({
   onSubmit,
   initial,
   outflow,
+  hint,
 }: {
   title: string;
   intro?: string;
@@ -67,6 +68,8 @@ export function MovementForm({
   onSubmit: (values: MovementValues) => Promise<boolean>;
   initial?: MovementValues;
   outflow?: boolean;
+  /** Live note about the typed amount, shown under it. */
+  hint?: (amountMinor: number) => string | null;
 }) {
   const { colors } = useAppTheme();
   const formatMoney = useFormatMoney();
@@ -90,6 +93,7 @@ export function MovementForm({
     color: account.color,
   }));
   const amountMinor = fixedAmountMinor ?? parse(amount);
+  const hintText = amountMinor ? hint?.(amountMinor) : null;
   const canSubmit = amountMinor !== null && amountMinor > 0 && accountId !== null && !pending;
   const submit = async () => {
     if (await onSubmit({ amountMinor, accountId, occurredAt, note })) leave();
@@ -125,6 +129,7 @@ export function MovementForm({
           ) : null}
         </>
       )}
+      {hintText ? <Muted style={{ color: colors.text }}>{hintText}</Muted> : null}
       <SelectField
         label={accountLabel}
         value={accountId}

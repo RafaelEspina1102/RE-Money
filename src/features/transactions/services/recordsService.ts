@@ -18,9 +18,12 @@ import { readAllSettings } from "../../settings/repositories/settingsRepository"
 
 import {
   accountBalancesAsOf,
+  categoryOrExtraSql,
+  type DebtExtra,
   filterConditionsSql,
   findEntries,
   type LedgerFilter,
+  listDebtExtras,
   sumByType,
   visibleTransactionSql,
 } from "../repositories/ledgerRepository";
@@ -29,8 +32,14 @@ import { isOrdinaryType } from "./transactionService";
 export type RecordTone = "income" | "expense" | "neutral";
 export type LinkedOwner = "debt" | "credit" | "savings";
 
+/** `extra`: the part of a debt payment beyond the debt's amount, shown as its own expense/income. */
+export type RecordPart = "main" | "extra";
+
 export interface RecordRow {
+  /** Transaction ID. A debt payment with an extra gives two rows with the same ID. */
   id: number;
+  part: RecordPart;
+  categoryId: number | null;
   type: TransactionType;
   title: string;
   subtitle: string;
@@ -162,8 +171,20 @@ function loadRecordRows(condition: SQL | undefined): RecordRow[] {
     entriesByTx.set(entry.transactionId, list);
   }
   const today = todayLocalDate();
+  const extras = rows.some((row) => row.t.debtId !== null) ? listDebtExtras(db) : new Map<number, DebtExtra>();
+  const extraCategoryIds = [...new Set([...extras.values()].flatMap((extra) => extra.categoryId ?? []))];
+  const extraCategories = new Map(
+    extraCategoryIds.length
+      ? db
+          .select()
+          .from(categories)
+          .where(inArray(categories.id, extraCategoryIds))
+          .all()
+          .map((row) => [row.id, row] as const)
+      : [],
+  );
 
-  return rows.map(({ t, categoryName, categoryIcon, categoryColor, debtName, creditName, goalName }) => {
+  return rows.flatMap<RecordRow>(({ t, categoryName, categoryIcon, categoryColor, debtName, creditName, goalName }) => {
     const txEntries = entriesByTx.get(t.id) ?? [];
     const signedMinor = txEntries.reduce((sum, entry) => sum + entry.amountMinor, 0);
     const from = txEntries.find((entry) => entry.amountMinor < 0);
@@ -173,6 +194,8 @@ function loadRecordRows(condition: SQL | undefined): RecordRow[] {
     const creditLink = creditId !== undefined ? { owner: "credit" as const, id: creditId } : null;
     const base = {
       id: t.id,
+      part: "main" as const,
+      categoryId: t.categoryId,
       type: t.type,
       amountMinor: t.amountMinor,
       signedMinor,
@@ -209,15 +232,37 @@ function loadRecordRows(condition: SQL | undefined): RecordRow[] {
     const owner: LinkedOwner = t.debtId !== null ? "debt" : t.creditId !== null ? "credit" : "savings";
     const ownerName = debtName ?? creditName ?? goalName ?? "";
     const account = accountName((from ?? to)?.accountId);
-    return {
+    const linked = { owner, id: (t.debtId ?? t.creditId ?? t.savingsGoalId) as number };
+    const main: RecordRow = {
       ...base,
       title: `${TYPE_LABELS[t.type]} · ${ownerName}`,
       subtitle: account || "No account",
       icon: TYPE_ICONS[t.type] ?? "circle",
       color: NEUTRAL_COLOR,
       tone: "neutral" as const,
-      linked: { owner, id: (t.debtId ?? t.creditId ?? t.savingsGoalId) as number },
+      linked,
     };
+    const extra = extras.get(t.id);
+    if (!extra) return main;
+    const category = extra.categoryId !== null ? extraCategories.get(extra.categoryId) : undefined;
+    const sign = extra.type === "income" ? 1 : -1;
+    const extraRow: RecordRow = {
+      ...base,
+      part: "extra",
+      type: extra.type,
+      categoryId: extra.categoryId,
+      title: category?.name ?? TYPE_LABELS[extra.type],
+      subtitle: `${account || "No account"} · Extra on ${ownerName}`,
+      icon: category?.icon ?? "hand-coins",
+      color: category?.color ?? NEUTRAL_COLOR,
+      amountMinor: extra.extraMinor,
+      signedMinor: sign * extra.extraMinor,
+      tone: extra.type,
+      linked,
+    };
+    const restMinor = t.amountMinor - extra.extraMinor;
+    if (restMinor <= 0) return extraRow;
+    return [{ ...main, amountMinor: restMinor, signedMinor: sign * restMinor }, extraRow];
   });
 }
 
@@ -239,9 +284,10 @@ export function getRecords(period: string, filter: RecordFilter = NO_FILTER): Re
     and(
       eq(transactions.period, period),
       visibleTransactionSql(transactions.id),
-      ...filterConditionsSql(filter, transactions.id, transactions.categoryId),
+      ...filterConditionsSql(filter, transactions.id, categoryOrExtraSql(transactions.id, transactions.categoryId)),
     ),
-  );
+    // With a category filter, a debt payment matches only through its extra.
+  ).filter((row) => !filter.categoryIds?.length || (row.categoryId !== null && filter.categoryIds.includes(row.categoryId)));
   const groups: RecordGroup[] = [];
   for (const row of rows) {
     let group = groups[groups.length - 1];
@@ -310,13 +356,14 @@ export interface RecordDetail extends RecordRow {
   entries: { accountName: string; amountMinor: number }[];
 }
 
-export function getRecordDetail(id: number): RecordDetail {
-  const [row] = loadRecordRows(eq(transactions.id, id));
+/** `part` picks the extra of a debt payment; falls back to whichever part still exists. */
+export function getRecordDetail(id: number, part: RecordPart = "main"): RecordDetail {
+  const rows = loadRecordRows(eq(transactions.id, id));
+  const row = rows.find((candidate) => candidate.part === part) ?? rows[0];
   if (!row) throw notFoundError("record");
-  const header = db.select().from(transactions).where(eq(transactions.id, id)).get();
   let categoryParentName: string | null = null;
-  if (header?.categoryId) {
-    const category = db.select().from(categories).where(eq(categories.id, header.categoryId)).get();
+  if (row.categoryId !== null) {
+    const category = db.select().from(categories).where(eq(categories.id, row.categoryId)).get();
     if (category?.parentId) {
       categoryParentName =
         db

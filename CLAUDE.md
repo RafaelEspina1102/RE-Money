@@ -76,6 +76,9 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
   (runners subscribe with `onReload`). Changes no data.
 - `visibleTransactionSql` / `filterConditionsSql` in `ledgerRepository.ts` — hidden records (archived accounts only)
   and the Records/Accounts filters. Any new income/expense or report query must include `visibleTransactionSql`.
+- `ledgerPartsSql` in `ledgerRepository.ts` — `transactions` with debt extras (paid/received beyond the principal) split off
+  as `expense`/`income`. Income/expense, budget and cash-flow reports must select `FROM ${ledgerPartsSql} t`, not
+  `transactions`. Automatic categories: `src/features/debts/services/debtExtraService.ts`.
 - `scripts/make-icons.mjs` — regenerates the app icon PNGs (Lucide wallet on `#1E6FD9`).
 
 ## Gotchas

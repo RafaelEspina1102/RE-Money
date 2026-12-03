@@ -31,14 +31,27 @@ liability. Keep the RE-Money names in code and UI.
 | Creation with account | Inserts `debt_borrow` (+A) or `debt_lend` (−A) in the same SQLite transaction. Shows in Records and moves the account. Not income/expense. | Yes (master transaction). |
 | Creation without account | Only the debt row; no cash moves. | Yes. |
 | Edit amount | Updates principal and the funding transaction together. May go below what was already paid (that becomes an overpayment). | Yes (sync). |
-| Pay / Collect | Floating card: amount, account, date/time, note → `debt_repay` / `debt_collect`. Partial payments allowed, and paying/collecting **more** than what's left is allowed (owner decision 2026-11-16, e.g. interest); the extra is shown as "paid/received more than the amount" and is not income/expense. Pay/Collect stays available after settling ("Pay extra"). | Yes (MoneyWallet doesn't cap either). |
+| Pay / Collect | Floating card: amount, account, date/time, note → `debt_repay` / `debt_collect`. Partial payments allowed, and paying/collecting **more** than what's left is allowed (owner decision 2026-11-16, e.g. interest); the extra **counts as expense (borrowed) or income (lent)**, see [Extras](#extras-owner-rule-2026-12-03). Pay/Collect stays available after settling ("Pay extra"). | Mostly (MoneyWallet doesn't cap either, but doesn't count the extra separately). |
 | Outstanding | `max(principal − Σ payments, 0)`, derived; extra = `max(Σ payments − principal, 0)`. Progress bar = paid / principal. "Settled" when 0. | Yes. |
 | Deadline | Called **Deadline** in the forms (was "expiration"). Row shows "Deadline <date>", or "Past deadline since <date>" when past and not settled. | Yes (renamed). |
 | Header | Totals to pay (borrowed outstanding) and to receive (lent outstanding). | Yes. |
 | Order | Open debts first; then the **nearest deadline** (overdue first, no deadline last); then the **lowest amount left**; then name. Settled at the bottom. Credits use the same order. | Owner decision 2026-11-16. |
 | Archive | Hides from the active list into an "Archived" section; history stays. | Yes. |
 | Delete | From the debt detail only; deletes the debt and every linked transaction atomically, restoring account balances. Records cannot delete them. | Yes, owner-only. |
-| Detail | Debt detail card lists payments. Tap one to **edit** it (amount, account, date, note; still can't overpay) or use the trash icon to delete it. Tapping the original borrowing/lending opens the debt's own edit form. | Yes (MoneyWallet edits debt rows in its transaction editor). |
+| Detail | Debt detail card lists payments. Tap one to **edit** it (amount, account, date, note; overpaying is allowed) or use the trash icon to delete it. Tapping the original borrowing/lending opens the debt's own edit form. | Yes (MoneyWallet edits debt rows in its transaction editor). |
+
+## Extras (owner rule 2026-12-03)
+
+Paying more than was borrowed makes the extra an **expense**; receiving more than was lent makes it **income**.
+
+| Rule | Behaviour |
+|---|---|
+| Storage | None. The payment stays one `debt_repay`/`debt_collect` row with its full amount and one entry. The split is derived by `debtExtrasSql` / `ledgerPartsSql` in `ledgerRepository.ts`. |
+| Which payment | A debt's payments are taken oldest first (`occurred_at`, then `id`). What goes past the principal is the extra of the payment that went past it, in that payment's month. Editing the debt's amount or an older payment can therefore change past months. |
+| Category | Automatic: "Debt interest" (expense) and "Lending interest" (income), created when first needed, or an active category with that name is reused. Found again by the ID in `app_settings` (`debt_extra_expense_category`, `debt_extra_income_category`), so they can be renamed or restyled. If archived, extras keep using them. |
+| Records | Two rows with the same transaction ID: the debt part and the extra (`part: "extra"`, "<account> · Extra on <debt>"). A payment that is all extra shows only the extra. Both are linked to the debt and managed there. A category filter matches only the extra. |
+| Totals | The extra is in Expense/Income totals, Analysis and Budget. Cash Flow shows it under Expenses/Income and only the rest under Debt repaid/collected. Account balances and debt progress use the full payment. |
+| Older data | Applies to every debt, including ones overpaid before this rule. `ensureDebtExtraCategories` runs on app open, after debt writes, and in backup and bin restore. |
 
 ## Credits (credit card / bill)
 

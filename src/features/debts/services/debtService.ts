@@ -13,6 +13,7 @@ import {
   findLinkedTransactions,
   findTransaction,
   insertLedgerTransaction,
+  listDebtExtras,
   replaceLedgerTransaction,
   sumLinked,
   sumLinkedByEntity,
@@ -32,6 +33,7 @@ import {
   listDebtRows,
   updateDebtRow,
 } from "../repositories/debtRepository";
+import { debtExtraCategoryName, ensureDebtExtraCategories } from "./debtExtraService";
 import { captureToTrash, snapshotRows, snapshotTransactions } from "../../trash/services/trashService";
 
 const FUNDING_TYPE: Record<DebtDirection, TransactionType> = {
@@ -51,7 +53,7 @@ export interface DebtView {
   principalMinor: number;
   paidMinor: number;
   outstandingMinor: number;
-  /** Paid/collected beyond the amount (e.g. interest or a tip). Owner decision 2026-11-16: allowed. */
+  /** Paid/collected beyond the amount (e.g. interest). Counts as expense/income (owner decision 2026-12-03). */
   overpaidMinor: number;
   settled: boolean;
   startDate: string;
@@ -124,11 +126,15 @@ export interface Movement {
   occurredAt: number;
   note: string | null;
   deletable: boolean;
+  /** Part of this payment that went past the debt's amount (counts as expense/income). */
+  extraMinor: number;
 }
 
 export interface DebtDetail extends DebtView {
   accountName: string | null;
   hasFunding: boolean;
+  /** Category the extra is counted under. */
+  extraCategoryName: string;
   movements: Movement[];
 }
 
@@ -148,6 +154,7 @@ export function getDebtDetail(id: number): DebtDetail {
     db,
     linked.map((t) => t.id),
   );
+  const extras = listDebtExtras(db);
   const movements = linked.map<Movement>((t) => {
     const entry = entries.find((e) => e.transactionId === t.id);
     return {
@@ -159,12 +166,14 @@ export function getDebtDetail(id: number): DebtDetail {
       occurredAt: t.occurredAt,
       note: t.note,
       deletable: t.type === PAYMENT_TYPE[row.direction],
+      extraMinor: extras.get(t.id)?.extraMinor ?? 0,
     };
   });
   return {
     ...view,
     accountName: row.accountId ? (findAccount(db, row.accountId)?.name ?? null) : null,
     hasFunding: linked.some((t) => t.type === FUNDING_TYPE[row.direction]),
+    extraCategoryName: debtExtraCategoryName(db, row.direction === "borrowed" ? "expense" : "income"),
     movements,
   };
 }
@@ -299,13 +308,15 @@ export async function updateDebt(id: number, input: DebtInput): Promise<void> {
         );
       }
     }
+    ensureDebtExtraCategories(tx);
   });
 }
 
 /**
  * Pay (borrowed) or collect (lent). Partial payments are allowed, and so is
  * paying/collecting more than what's left (owner decision 2026-11-16), e.g. interest.
- * Like every debt movement, it is not income or expense.
+ * The payment itself is not income or expense; only what goes past the debt's amount
+ * is, and that split is derived (`debtExtrasSql`), so one full-amount record is stored.
  */
 export async function recordDebtPayment(debtId: number, input: MovementInput): Promise<number> {
   return runWrite((tx) => {
@@ -313,7 +324,7 @@ export async function recordDebtPayment(debtId: number, input: MovementInput): P
     if (!debt) throw notFoundError("debt");
     const movement = validateMovement(tx, input);
     const signed = debt.direction === "borrowed" ? -movement.amountMinor : movement.amountMinor;
-    return insertLedgerTransaction(
+    const transactionId = insertLedgerTransaction(
       tx,
       {
         type: PAYMENT_TYPE[debt.direction],
@@ -326,6 +337,8 @@ export async function recordDebtPayment(debtId: number, input: MovementInput): P
       },
       [{ accountId: movement.accountId, amountMinor: signed }],
     );
+    ensureDebtExtraCategories(tx);
+    return transactionId;
   });
 }
 
@@ -354,6 +367,7 @@ export async function updateDebtPayment(transactionId: number, input: MovementIn
       },
       [{ accountId: movement.accountId, amountMinor: signed }],
     );
+    ensureDebtExtraCategories(tx);
   });
 }
 

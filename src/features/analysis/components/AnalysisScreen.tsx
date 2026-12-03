@@ -101,7 +101,8 @@ function CashFlow() {
         </View>
         <Muted>
           Cash flow counts every movement in your accounts. Borrowing is not income, repaying is not an expense, and
-          savings deposits only move your own money, so they are kept out of the Income and Expense overviews.
+          savings deposits only move your own money, so they are kept out of the Income and Expense overviews. Only what
+          you pay or receive beyond a debt&apos;s amount counts as an expense or income.
         </Muted>
       </Card>
       {lines("Money in", data.inflows, "income")}
