@@ -3,25 +3,30 @@ import { AppState } from "react-native";
 
 import { onDatabaseChange } from "@/db/changes";
 import { syncPhoneReminders } from "@/features/notifications/services/phoneNotifications";
+import { useTutorialPending } from "@/features/tutorial/hooks/useTutorial";
 import { onReload } from "@/shared/lib/reload";
 
 /** Waits for a burst of edits to settle before rescheduling. */
 const DEBOUNCE_MS = 1500;
 
+function sync(askPermission = false) {
+  syncPhoneReminders({ askPermission }).catch((error: unknown) => {
+    if (__DEV__) console.warn("Reminder notification sync failed", error);
+  });
+}
+
 /**
  * Keeps the phone's scheduled reminder notifications in line with the data:
  * on start (asking for notification permission once, if phone reminders are
- * on), when the app returns to the foreground, and after any database change.
+ * on, but not while the first-run tutorial still has to be shown), when the app returns to the foreground, and after any database change.
  * Renders nothing.
  */
 export function ReminderNotifier() {
+  const tutorialPending = useTutorialPending();
   useEffect(() => {
-    const sync = (askPermission = false) => {
-      syncPhoneReminders({ askPermission }).catch((error: unknown) => {
-        if (__DEV__) console.warn("Reminder notification sync failed", error);
-      });
-    };
-    sync(true);
+    sync(!tutorialPending);
+  }, [tutorialPending]);
+  useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = onDatabaseChange(() => {
       if (timer) clearTimeout(timer);

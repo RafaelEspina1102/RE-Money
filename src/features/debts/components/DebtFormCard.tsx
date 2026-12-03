@@ -6,6 +6,7 @@ import { AmountInput, useAmountParser, useMinorToInput } from "@/shared/componen
 import { Button, ErrorText, Muted, SegmentedControl, TextField } from "@/shared/components/controls";
 import { DateField, DateTimeField } from "@/shared/components/DateTimeField";
 import { FloatingCard } from "@/shared/components/FloatingCard";
+import { useFormatMoney } from "@/shared/components/MoneyText";
 import type { AccountChoice } from "@/shared/components/MovementForm";
 import { SelectField } from "@/shared/components/Pickers";
 
@@ -19,6 +20,7 @@ import { isDirty, useDiscardGuard } from "@/shared/hooks/useDiscardGuard";
  */
 export function DebtFormCard({ initial, accounts }: { initial: DebtForm | null; accounts: AccountChoice[] }) {
   const toInput = useMinorToInput();
+  const formatMoney = useFormatMoney();
   const parse = useAmountParser();
   const create = useCreateDebt();
   const update = useUpdateDebt();
@@ -81,7 +83,12 @@ export function DebtFormCard({ initial, accounts }: { initial: DebtForm | null; 
         maxLength={60}
       />
       <AmountInput label="Amount" value={amount} onChange={setAmount} />
-      {initial && initial.paidMinor > 0 ? <Muted>Already settled: the amount can&apos;t go below that.</Muted> : null}
+      {initial && initial.paidMinor > 0 ? (
+        <Muted>
+          {direction === "borrowed" ? "Already paid" : "Already received"}: {formatMoney(initial.paidMinor)}. If you set
+          the amount lower than that, the extra counts as {direction === "borrowed" ? "an expense" : "income"}.
+        </Muted>
+      ) : null}
       <DateTimeField label="Date" value={occurredAt} onChange={setOccurredAt} />
       <DateField label="Deadline (optional)" value={dueDate} onChange={setDueDate} optional />
       {initial ? (

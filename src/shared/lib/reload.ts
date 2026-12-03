@@ -35,7 +35,7 @@ export const RELOAD_SECTIONS = [
     description: "Also removes items older than 2 days.",
     paths: ["/recently-deleted"],
   },
-  { id: "settings", label: "Settings", paths: ["/settings", "/reset", "/exchange-rate", "/about"] },
+  { id: "settings", label: "Settings", paths: ["/settings", "/reset", "/exchange-rate", "/about", "/tutorial"] },
 ] as const satisfies readonly { id: string; label: string; description?: string; paths: readonly string[] }[];
 
 export type ReloadSection = (typeof RELOAD_SECTIONS)[number]["id"];

@@ -65,6 +65,10 @@ function RootStack() {
           name="(modals)/recurrence"
           options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }}
         />
+        <Stack.Screen
+          name="(modals)/tutorial"
+          options={{ presentation: "fullScreenModal", animation: "slide_from_bottom" }}
+        />
         {CARD_ROUTES.map((name) => (
           <Stack.Screen key={name} name={`(modals)/${name}`} options={CARD_OPTIONS} />
         ))}

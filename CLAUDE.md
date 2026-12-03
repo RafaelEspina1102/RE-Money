@@ -68,6 +68,9 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
 - Credit accounts: `requireCashAccount` / `insertOrdinaryTransaction` / `createCreditForSource` in
   `transactionService.ts` (the only place credits are auto-created; + screen, recurrences and
   `creditService.createCreditPurchase` all go through it). Rules in `docs/features/debts.md` → Credit accounts.
+- `src/features/tutorial/**` + `(modals)/tutorial.tsx` — first-run tutorial and its topics (`content.ts` holds all text and
+  examples; sample data only). Opens by itself only in an empty app (`TutorialLauncher` in Records); restart in
+  Settings → Tutorial. Rules in `docs/features/tutorial.md`.
 - `src/db/migrate.ts` — throws `MigrationError` (from/to version, failed tag, error ID) for the
   recovery screen in `DatabaseProvider`.
 - `src/shared/hooks/useDiscardGuard.ts` — "Discard changes?" for every form; call `leave()` after save.

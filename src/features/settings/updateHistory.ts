@@ -24,12 +24,15 @@ export interface UpdateEntry {
 
 export const UPDATE_HISTORY: UpdateEntry[] = [
   {
-    version: "1.5.1",
+    version: "1.6.0",
     build: 9,
     date: null,
     changes: [
+      { type: "new", text: "Tutorial: opens the first time you use the app and shows how it works, with examples you can tap (e.g. borrowing with or without an account). It only uses sample amounts." },
+      { type: "new", text: "Settings → Tutorial: restart it any time, or open one topic: debts, credit cards, savings, budget, analysis, recurrences, reminders, records or backup." },
       { type: "improved", text: "Debts: if you pay more than you borrowed, the extra now counts as an expense (Debt interest). If you receive more than you lent, the extra counts as income (Lending interest). It shows as its own record and is included in Analysis and Budget." },
       { type: "improved", text: "This also applies to debts you already overpaid or over-collected, so the totals of those months may change." },
+      { type: "fixed", text: "Editing a debt said its amount can't go below what was already paid, and Reset records only said it can't be undone. Both can be done, and the app now says so." },
     ],
   },
   {

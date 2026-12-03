@@ -18,7 +18,7 @@ RE-Money is an offline-first Android budgeting application. It tracks accounts, 
 
 This document was written when the repository was greenfield. The Expo scaffold, the full Drizzle schema, generated migrations, and a first implementation of every tab and sidebar screen now exist under `src/`. Route paths written as `app/` in this document live in `src/app/`.
 
-**Behaviour reference.** Transactions, Categories, Overview (Analysis), Debts, and Savings follow the behaviour of the open-source MoneyWallet app (`../moneywallet`). The per-feature mapping, including every deliberate difference, is in [`docs/features/`](./features/): [transactions](./features/transactions.md), [categories](./features/categories.md), [overview](./features/overview.md), [debts](./features/debts.md), [savings](./features/savings.md), [recurrences](./features/recurrences.md), [recently deleted](./features/recently-deleted.md). Where those files and this document disagree on behaviour, the feature file is newer; the ledger rules in §10 and §12 still bind both.
+**Behaviour reference.** Transactions, Categories, Overview (Analysis), Debts, and Savings follow the behaviour of the open-source MoneyWallet app (`../moneywallet`). The per-feature mapping, including every deliberate difference, is in [`docs/features/`](./features/): [transactions](./features/transactions.md), [categories](./features/categories.md), [overview](./features/overview.md), [debts](./features/debts.md), [savings](./features/savings.md), [recurrences](./features/recurrences.md), [recently deleted](./features/recently-deleted.md), [tutorial](./features/tutorial.md). Where those files and this document disagree on behaviour, the feature file is newer; the ledger rules in §10 and §12 still bind both.
 
 The requirements document contains a meta-request for a prompt that would generate this architecture. That is not an application feature and is outside the scope of this document.
 
@@ -536,6 +536,7 @@ It opens the transaction creation modal (`/(modals)/transaction`). The transacti
 | `/(modals)/credit` | Create or edit a credit. | Floating card. |
 | `/(modals)/savings-goal` | Create or edit a savings goal. | Floating card. |
 | `/(modals)/savings-transfer` | Deposit to or withdraw from a savings goal. | Floating card. |
+| `/(modals)/tutorial` | First-run tutorial, or one topic of it. | Full-screen modal. |
 
 Modals receive route parameters such as `id`, `mode`, and `type`. They do not receive database rows through navigation parameters. They load data through feature hooks and services.
 
@@ -567,7 +568,7 @@ The transaction modal does not use the period provider. Its date defaults to "no
 
 ### 6.9 Empty and first-run states
 
-On a fresh install, there are no accounts and no categories. Screens show guided empty states:
+On a fresh install, there are no accounts and no categories. The tutorial opens first ([`features/tutorial.md`](./features/tutorial.md)). After it, screens show guided empty states:
 
 - Records: "Add your first account and category to start recording."
 - Accounts: "Add an account."
@@ -1036,7 +1037,8 @@ Known keys:
 | `locale` | device locale | Number and date formatting locale. |
 | `theme` | `'system'` | `'system'`, `'light'`, or `'dark'`. |
 | `first_day_of_week` | `'1'` | `1` = Monday, `0` = Sunday. |
-| `onboarding_complete` | `'false'` | Used for first-run guidance. |
+| `onboarding_complete` | `'false'` | `'true'` once the first-run tutorial was finished or skipped (`features/tutorial.md`). |
+| `tutorial_topics_done` | not set | Tutorial topics read to the end (comma-separated IDs). |
 | `export_format_version` | `'1'` | Backup JSON format version. |
 
 **Why key-value:** Settings are small, optional, and likely to grow. A key-value table avoids a schema migration for each new preference and keeps defaults easy to add.
@@ -2552,7 +2554,7 @@ Each decision is recorded with its context, choice, and consequence. This makes 
 
 - **Context:** The app needs accounts and categories before a transaction can be created.
 - **Decision:** Start empty and guide the user through empty states. Seed only default settings.
-- **Why:** It avoids inventing financial data and keeps the first user-created account meaningful. The empty-state guidance solves the onboarding problem without hidden rows.
+- **Why:** It avoids inventing financial data and keeps the first user-created account meaningful. The empty-state guidance solves the onboarding problem without hidden rows. The tutorial (2026-12-03) uses sample amounts on screen only and writes no financial rows.
 - **Consequence:** First-run UX must be well designed. The FAB must explain missing prerequisites.
 
 ### ADR-016 — Disable Android automatic backup

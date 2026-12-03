@@ -15,15 +15,17 @@ import { BackupSection } from "./BackupSection";
 import { ReloadSection } from "./ReloadSection";
 
 /**
- * `exchangeRatesSection` and `remindersSection` come from their features, composed by the route.
+ * `exchangeRatesSection`, `remindersSection` and `tutorialSection` come from their features, composed by the route.
  * Every section starts collapsed (owner request 2026-11-21); tap a header to open it.
  */
 export function SettingsScreen({
   exchangeRatesSection,
   remindersSection,
+  tutorialSection,
 }: {
   exchangeRatesSection?: React.ReactNode;
   remindersSection?: React.ReactNode;
+  tutorialSection?: React.ReactNode;
 }) {
   const settings = useSettings();
   const { colors } = useAppTheme();
@@ -95,6 +97,9 @@ export function SettingsScreen({
       </CollapsibleSection>
       <CollapsibleSection title="Exchange rates" summary="Rates for foreign-currency recurrences">
         {exchangeRatesSection}
+      </CollapsibleSection>
+      <CollapsibleSection title="Tutorial" summary="Learn how the app works, or restart the tutorial">
+        {tutorialSection}
       </CollapsibleSection>
       <CollapsibleSection title="Backup and restore" summary="Export or restore your data">
         <BackupSection />

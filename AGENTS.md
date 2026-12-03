@@ -24,6 +24,7 @@
 - `npm run db:generate` / `npm run db:check` (drizzle-kit)
 - No Jest/test script is configured yet; do not claim tests pass.
 - `example/` is a moved starter and is gitignored; do not edit it. If tsc reports errors there, exclude `example` in `tsconfig.json` (it is currently included by `**/*.ts`).
+- When a feature's behaviour, button name or place changes, update its page in `src/features/tutorial/content.ts` in the same task (`docs/features/tutorial.md`).
 - Run lint and typecheck before declaring a task done.
 
 ## Architecture boundaries

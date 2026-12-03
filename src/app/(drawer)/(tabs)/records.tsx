@@ -5,6 +5,7 @@ import { PeriodSummaryHeader } from "@/features/transactions/components/PeriodSu
 import { RecordFilterBar } from "@/features/transactions/components/RecordFilterBar";
 import { RecordsScreen } from "@/features/transactions/components/RecordsScreen";
 import { NO_FILTER, type RecordFilter } from "@/features/transactions/services/recordsService";
+import { TutorialLauncher } from "@/features/tutorial/components/TutorialLauncher";
 import { AppHeader } from "@/shared/components/AppHeader";
 import { Screen } from "@/shared/components/Screen";
 
@@ -15,6 +16,7 @@ export default function RecordsRoute() {
   const hasAccounts = (accounts?.length ?? 0) > 0;
   return (
     <Screen>
+      <TutorialLauncher />
       <AppHeader />
       <PeriodSummaryHeader filter={filter}>
         {hasAccounts ? <RecordFilterBar value={filter} onChange={setFilter} /> : null}

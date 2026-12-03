@@ -55,7 +55,11 @@ export function ResetCard({ mode }: { mode: ResetMode }) {
         </>
       }
     >
-      <Text style={[styles.heading, { color: colors.expense }]}>This can&apos;t be undone.</Text>
+      <Text style={[styles.heading, { color: colors.expense }]}>
+        {everything
+          ? "This can't be undone."
+          : "You can undo this for 2 days in Recently deleted. After that, it's permanent."}
+      </Text>
       <View style={styles.list}>
         <Muted>Will be erased:</Muted>
         {everything ? line("accounts", counts?.accounts) : null}
@@ -71,7 +75,7 @@ export function ResetCard({ mode }: { mode: ResetMode }) {
         ) : null}
       </View>
       {everything ? (
-        <Muted>The app will be like a fresh install.</Muted>
+        <Muted>The app will be like a fresh install, and the tutorial opens again.</Muted>
       ) : (
         <Muted>
           Kept: your {counts?.accounts ?? 0} accounts, {counts?.categories ?? 0} categories,{" "}

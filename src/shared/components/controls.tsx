@@ -276,7 +276,7 @@ export const styles = StyleSheet.create({
   error: { fontSize: font.small, fontWeight: "600" },
   segment: { flexDirection: "row", borderRadius: radius.pill, padding: 3 },
   segmentItem: { flex: 1, minHeight: 40, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
-  segmentText: { fontSize: 14, fontWeight: "700" },
+  segmentText: { fontSize: 14, fontWeight: "700", textAlign: "center" },
   switchRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 48 },
   sectionHeader: {
     flexDirection: "row",
