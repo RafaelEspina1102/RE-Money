@@ -56,7 +56,7 @@ Derived only (`src/features/upcoming/services/upcomingService.ts`), nothing stor
 
 ## Net worth (owner request 2026-12-11)
 
-Not in MoneyWallet. A card at the top of the **Accounts** tab: what you have minus what you owe, as of today,
+Not in MoneyWallet. A card at the bottom of the **Accounts** tab (moved from the top, owner request 2026-12-11): what you have minus what you owe, as of today,
 built from the totals shown elsewhere (`src/features/accounts/services/netWorthService.ts`, derived, nothing stored).
 **Show breakdown** lists the parts; each line except Accounts opens where it comes from.
 

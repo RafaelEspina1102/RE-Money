@@ -248,7 +248,6 @@ export function AccountsScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.list}>
-      <NetWorthCard />
       <SectionHeader
         title="Accounts"
         right={
@@ -304,6 +303,7 @@ export function AccountsScreen() {
           <Muted style={{ textAlign: "center" }}>Archived accounts are in Recently deleted → Archived.</Muted>
         </View>
       ) : null}
+      <NetWorthCard />
     </ScrollView>
   );
 }

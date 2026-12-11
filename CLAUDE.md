@@ -95,8 +95,12 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
   `bulkUpdateTransactions` (`transactionService.ts`; one bin entry per bulk delete; edits go through `applyTransactionUpdate`,
   the same sync path as a single edit). `RecordsScreen` owns the filter, search and selection state (selection is keyed to the
   month/search/filter, so it clears without effects). Rules in `docs/features/transactions.md` → Search / Bulk actions.
-- `src/features/accounts/services/netWorthService.ts` — Net worth card (Accounts tab): composes accounts, savings, debts and credits
-  totals; no repository. `/debts?tab=credit` opens the Credit tab.
+- `src/features/accounts/services/netWorthService.ts` — Net worth card (bottom of the Accounts tab): composes accounts, savings,
+  debts and credits totals; no repository. `/debts?tab=credit` opens the Credit tab.
+- Shared records (one income/expense, several regular accounts): `splits` on `TransactionInput` / `TransactionFormValues` /
+  `EntryValues`; the first entry (lowest ID, `findEntries` orders by ID) takes the rest. `RecordRow.parts` is set only for them.
+  Filtered totals count only the chosen accounts' part (`sumByType`); never assume an income/expense has one entry.
+  Rules in `docs/features/transactions.md` → Paid from several accounts.
 - Home-screen widget (`react-native-android-widget`): `package.json` `main` is `index.ts`, which registers the widget task handler
   and setup screen, then imports `expo-router/entry` (keep it last). `src/features/widgets/**`: `widgetService` (per-widget choice in
   `app_settings` as `widget_<id>`, balances as of today), `components/BalanceWidget.tsx` (the drawn widget), `widgetTaskHandler.tsx`

@@ -114,13 +114,21 @@ export function buildRecordsCsv(from: string, to: string): { csv: string; rows: 
       originalCurrency: t.originalCurrency ?? "",
       rate: rateText(t.exchangeRateScaled === null ? null : Number(t.exchangeRateScaled)),
     };
-    const row = (type: string, category: string, parent: string, to: string, amountMinor: number, sign: number) => [
+    const row = (
+      type: string,
+      category: string,
+      parent: string,
+      to: string,
+      amountMinor: number,
+      sign: number,
+      accountText: string = common.account,
+    ) => [
       common.date,
       common.time,
       type,
       csvText(category),
       csvText(parent),
-      common.account,
+      accountText,
       csvText(to),
       money(amountMinor),
       money(sign * amountMinor),
@@ -131,6 +139,23 @@ export function buildRecordsCsv(from: string, to: string): { csv: string; rows: 
       common.originalCurrency,
       common.rate,
     ];
+    // Shared income/expense (several accounts): one row per account with its part, so columns still add up.
+    if ((t.type === "income" || t.type === "expense") && list.length > 1) {
+      for (const entry of list) {
+        rows.push(
+          row(
+            TYPE_LABELS[t.type],
+            t.categoryName ?? "",
+            t.parentCategoryName ?? "",
+            "",
+            Math.abs(Number(entry.amountMinor)),
+            SIGN[t.type],
+            csvText(entry.accountName),
+          ),
+        );
+      }
+      continue;
+    }
     const extra = extras.get(Number(t.id));
     const mainMinor = Number(t.amountMinor) - (extra?.extraMinor ?? 0);
     if (mainMinor > 0) {

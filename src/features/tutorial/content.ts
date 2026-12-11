@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CalendarRange,
   ChartPie,
+  Coins,
   CreditCard,
   Database,
   FileSpreadsheet,
@@ -121,6 +122,7 @@ export interface TutorialTopic {
 const CASH: SampleAccount = { name: "Cash", icon: "wallet", color: "#43A047" };
 const BANK: SampleAccount = { name: "Bank", icon: "landmark", color: "#1E88E5" };
 const CARD: SampleAccount = { name: "Card", icon: "credit-card", color: "#8E24AA", credit: true };
+const COINS: SampleAccount = { name: "Coins", icon: "coins", color: "#F9A825" };
 
 /** Shown on first open, before the topic list. */
 export const BASICS: TutorialPage[] = [
@@ -164,7 +166,7 @@ export const BASICS: TutorialPage[] = [
       ],
     },
     points: [
-      "The Accounts tab starts with your Net worth: your accounts and savings, plus money owed to you, minus your debts and credits to pay. Tap Show breakdown to see each part.",
+      "At the bottom of the Accounts tab, Net worth shows your accounts and savings, plus money owed to you, minus your debts and credits to pay. Tap Show breakdown to see each part.",
     ],
   },
   {
@@ -211,6 +213,7 @@ export const BASICS: TutorialPage[] = [
       ],
     },
     points: [
+      "Paid with two accounts, like Cash and Coins? Type the total, tap + Add another account and type that account's part. The first account pays the rest, all in one record.",
       "You can also add an expense from your phone's home screen: add the RE-Money Balance widget (Settings → Home-screen widget) and tap + Expense. The widget shows your Total balance or the accounts you choose, and can hide the amounts until you tap Show.",
     ],
   },
@@ -825,7 +828,7 @@ export const TOPICS: TutorialTopic[] = [
   {
     id: "records",
     title: "Records and mistakes",
-    summary: "Filter, undo, recently deleted, archive",
+    summary: "Search, select, shared payments, filter, undo, recently deleted, archive",
     Icon: List,
     pages: [
       {
@@ -838,6 +841,47 @@ export const TOPICS: TutorialTopic[] = [
           "You can add a record with a future date. It shows in its month, but your account balance changes only on that day.",
           "Tap 🔍 next to the filter to search all months by note, category, account, amount or date.",
           "Touch and hold a record to select it, then tap others or Select all. You can delete them, or change their category, account or date, all at once. A deleted group comes back with one Undo.",
+        ],
+      },
+      {
+        title: "One purchase, several accounts",
+        Icon: Coins,
+        text: "When you pay one thing with money from two or more accounts, record it once. On the + screen, type the total and tap + Add another account.",
+        example: {
+          id: "shared-accounts",
+          situation: "Lunch costs {135}. You pay {100} from Cash and {35} from Coins.",
+          options: [
+            {
+              id: "one",
+              label: "One record",
+              effects: [
+                { kind: "balance", account: CASH, before: 500, after: 400 },
+                { kind: "balance", account: COINS, before: 50, after: 15 },
+                { kind: "record", title: "Food", detail: "Cash + Coins", amount: -135, tone: "expense" },
+                { kind: "total", metric: "expense", amount: 135 },
+              ],
+              note: "Type {135}, pick Food, tap + Add another account, choose Coins and type {35}. Cash pays the rest.",
+            },
+            {
+              id: "two",
+              label: "Two records",
+              effects: [
+                { kind: "balance", account: CASH, before: 500, after: 400 },
+                { kind: "balance", account: COINS, before: 50, after: 15 },
+                { kind: "record", title: "Food", detail: "Cash", amount: -100, tone: "expense" },
+                { kind: "record", title: "Food", detail: "Coins", amount: -35, tone: "expense" },
+                { kind: "total", metric: "expense", amount: 135 },
+              ],
+              note: "The same balances and totals, but two records to edit or delete.",
+            },
+          ],
+        },
+        points: [
+          "The record has one category. Tap it to see how much each account paid.",
+          "It works for income too, for example a salary split between two banks.",
+          "Only regular accounts can share a record. A credit card pays alone.",
+          "With an account filter, Expense and Income count only the part of the chosen accounts.",
+          "Changing the account of several selected records at once isn't possible when a shared record is among them. Edit that one on its own.",
         ],
       },
       {

@@ -54,6 +54,11 @@ export interface RecordRow {
   occurredAt: number;
   note: string | null;
   linked: { owner: LinkedOwner; id: number } | null;
+  /**
+   * An income/expense paid from (or into) several accounts: each account's part, positive,
+   * the account that pays the rest first. Null for every other record.
+   */
+  parts: { accountId: number; amountMinor: number }[] | null;
   isFuture: boolean;
   /** Added automatically by a recurrence. */
   recurring: boolean;
@@ -198,6 +203,7 @@ function loadRecordRows(condition: SQL | undefined, limit?: number): RecordRow[]
     const creditId = sourceCredits.get(t.id);
     const creditLink = creditId !== undefined ? { owner: "credit" as const, id: creditId } : null;
     const base = {
+      parts: null,
       id: t.id,
       part: "main" as const,
       categoryId: t.categoryId,
@@ -213,10 +219,16 @@ function loadRecordRows(condition: SQL | undefined, limit?: number): RecordRow[]
     };
 
     if (t.type === "income" || t.type === "expense") {
+      const shared = txEntries.length > 1;
       return {
         ...base,
         title: categoryName ?? "Category",
-        subtitle: accountName((t.type === "income" ? to : from)?.accountId),
+        subtitle: shared
+          ? txEntries.map((entry) => accountName(entry.accountId)).join(" + ")
+          : accountName((t.type === "income" ? to : from)?.accountId),
+        parts: shared
+          ? txEntries.map((entry) => ({ accountId: entry.accountId, amountMinor: Math.abs(entry.amountMinor) }))
+          : null,
         icon: categoryIcon ?? "tag",
         color: categoryColor ?? NEUTRAL_COLOR,
         tone: t.type,
@@ -372,11 +384,17 @@ export function searchRecords(query: string, filter: RecordFilter = NO_FILTER): 
   const lastId = truncated ? [...new Set(loaded.map((row) => row.id))][SEARCH_LIMIT - 1] : null;
   const kept = lastId === null ? loaded : loaded.slice(0, loaded.findLastIndex((row) => row.id === lastId) + 1);
   const rows = kept.filter(matchesCategoryFilter(filter));
+  // Same as the Records header: with an account filter, a shared record counts only the chosen accounts' part.
+  const chosen = filter.accountIds ?? [];
+  const counted = (row: RecordRow) =>
+    row.parts && chosen.length
+      ? row.parts.filter((part) => chosen.includes(part.accountId)).reduce((sum, part) => sum + part.amountMinor, 0)
+      : row.amountMinor;
   let incomeMinor = 0;
   let expenseMinor = 0;
   for (const row of rows) {
-    if (row.tone === "income") incomeMinor += row.amountMinor;
-    if (row.tone === "expense") expenseMinor += row.amountMinor;
+    if (row.tone === "income") incomeMinor += counted(row);
+    if (row.tone === "expense") expenseMinor += counted(row);
   }
   return { groups: groupRecordsByDate(rows), count: rows.length, incomeMinor, expenseMinor, truncated };
 }

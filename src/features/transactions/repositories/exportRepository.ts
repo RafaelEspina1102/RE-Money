@@ -57,6 +57,7 @@ export function listEntriesForExport(ex: DbExecutor, from: string, to: string): 
     JOIN transactions t ON t.id = e.transaction_id
     JOIN accounts a ON a.id = e.account_id
     WHERE t.local_date >= ${from} AND t.local_date <= ${to}
+    ORDER BY e.id
   `);
 }
 

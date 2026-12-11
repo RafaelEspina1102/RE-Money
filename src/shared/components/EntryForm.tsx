@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { Check, X } from "lucide-react-native";
+import { Check, Plus, X } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -41,6 +41,17 @@ export interface EntryValues {
   note: string;
   /** New credit-account expense/transfer paid in installments (+ screen only). */
   installments?: { count: number | null; totalMinor: number | null; firstDue: string | null } | null;
+  /**
+   * Income/expense shared with other regular accounts (+ screen only, owner decision 2026-12-11):
+   * each other account and its part; `accountId` pays (or receives) the rest.
+   */
+  splits?: { accountId: number | null; amountMinor: number | null }[] | null;
+}
+
+/** A shared-record row as typed: the account and its part (calculator text). */
+interface SplitRow {
+  accountId: number | null;
+  text: string;
 }
 
 const TYPE_OPTIONS: { value: EntryType; label: string }[] = [
@@ -75,6 +86,8 @@ export interface EntryFormProps {
   initialAffectsBalance?: boolean;
   /** Offer "Pay in installments" for a new credit-account expense/transfer (the + screen). */
   allowInstallments?: boolean;
+  /** Offer "+ Add another account" for an income/expense (the + screen, new and edit). */
+  allowSplits?: boolean;
   /** New entry: start on this account if it's active (the home-screen widget's account), not the last used one. */
   preferredAccountId?: number | null;
   pending: boolean;
@@ -84,15 +97,22 @@ export interface EntryFormProps {
 }
 
 /** How an entry changes each account's balance (positive increases it). */
-function balanceEffect(entry: Pick<EntryValues, "type" | "amountMinor" | "accountId" | "toAccountId">): Map<number, number> {
+function balanceEffect(
+  entry: Pick<EntryValues, "type" | "amountMinor" | "accountId" | "toAccountId" | "splits">,
+): Map<number, number> {
   const effect = new Map<number, number>();
   const amount = entry.amountMinor ?? 0;
   const add = (id: number | null, delta: number) => {
     if (id !== null) effect.set(id, (effect.get(id) ?? 0) + delta);
   };
-  if (entry.type === "income") add(entry.accountId, amount);
-  else if (entry.type === "expense") add(entry.accountId, -amount);
-  else {
+  if (entry.type === "income" || entry.type === "expense") {
+    // A shared record: each other account its part, the first account the rest.
+    const sign = entry.type === "income" ? 1 : -1;
+    const others = entry.splits ?? [];
+    const othersMinor = others.reduce((sum, part) => sum + (part.amountMinor ?? 0), 0);
+    add(entry.accountId, sign * Math.max(amount - othersMinor, 0));
+    for (const part of others) add(part.accountId, sign * (part.amountMinor ?? 0));
+  } else {
     add(entry.accountId, -amount);
     add(entry.toAccountId, amount);
   }
@@ -120,6 +140,7 @@ export function EntryForm({
   extraDirty = false,
   initialAffectsBalance = true,
   allowInstallments = false,
+  allowSplits = false,
   preferredAccountId = null,
   pending,
   error,
@@ -157,23 +178,40 @@ export function EntryForm({
   const toPlan = useInstallmentPlan();
   const [installments, setInstallments] = useState<InstallmentState>(() => initialInstallments(null));
   const [firstDue, setFirstDue] = useState<string | null>(() => addMonthsToLocalDate(todayLocalDate(), 1));
-  const form = { type, accountId, toAccountId, categoryId, note, expression, occurredAt, installments, firstDue };
+  const [splits, setSplits] = useState<SplitRow[]>(() =>
+    (initial?.splits ?? []).map((part) => ({
+      accountId: part.accountId,
+      text: part.amountMinor === null ? "" : minorToInput(part.amountMinor, currency.exponent),
+    })),
+  );
+  const form = { type, accountId, toAccountId, categoryId, note, expression, occurredAt, installments, firstDue, splits };
   const [snapshot] = useState(() => form);
   const { leave } = useDiscardGuard(extraDirty || isDirty(form, snapshot));
 
   const amountMinor = evaluateAmountExpression(expression, currency.exponent);
   const categories = type === "income" ? incomeCategories : expenseCategories;
+  // Shared record: the other accounts' parts; the first account takes the rest.
+  const shared = type !== "transfer" && splits.length > 0;
+  const splitParts = splits.map((row) => ({
+    accountId: row.accountId,
+    amountMinor: evaluateAmountExpression(row.text, currency.exponent),
+  }));
+  const restMinor = (amountMinor ?? 0) - splitParts.reduce((sum, part) => sum + Math.max(part.amountMinor ?? 0, 0), 0);
+  const splitsValid =
+    !shared || (splitParts.every((part) => part.accountId !== null && (part.amountMinor ?? 0) > 0) && restMinor > 0);
   const canSave =
     extraValid &&
     amountMinor !== null &&
     amountMinor > 0 &&
     accountId !== null &&
+    splitsValid &&
     (type === "transfer" ? toAccountId !== null && toAccountId !== accountId : categoryId !== null);
 
   const changeType = (next: EntryType) => {
     if (next === type) return;
     setType(next);
     setCategoryId(null);
+    if (next === "transfer") setSplits([]);
     if (next === "income" && isCredit(accountId)) setAccountId(cashAccounts[0]?.id ?? null);
     if (next === "transfer" && toAccountId === null) {
       setToAccountId(cashAccounts.find((account) => account.id !== accountId)?.id ?? null);
@@ -183,7 +221,7 @@ export function EntryForm({
   const save = async () => {
     if (!canSave || pending) return;
     const plan = offerInstallments ? toPlan(installments) : null;
-    const values = { type, amountMinor, accountId, toAccountId, categoryId, occurredAt, note };
+    const values = { type, amountMinor, accountId, toAccountId, categoryId, occurredAt, note, splits: shared ? splitParts : null };
     if (await onSubmit(plan ? { ...values, installments: { ...plan, firstDue } } : values)) leave();
   };
 
@@ -196,6 +234,13 @@ export function EntryForm({
     color: account.color,
   }));
   const cashOptions = accountOptions.filter((option) => !isCredit(option.value));
+  // "+ Add another account": income/expense on a regular account, while another regular account is free.
+  const usedIds = [accountId, ...splits.map((row) => row.accountId)];
+  const freeCash = cashOptions.filter((option) => !usedIds.includes(option.value));
+  const canAddSplit = allowSplits && !extra && type !== "transfer" && accountId !== null && !isCredit(accountId) && freeCash.length > 0;
+  const firstAccountName = accounts.find((account) => account.id === accountId)?.name ?? "The first account";
+  const updateSplit = (index: number, change: Partial<SplitRow>) =>
+    setSplits((rows) => rows.map((row, at) => (at === index ? { ...row, ...change } : row)));
   // A credit is created when money comes from a credit account (expense or transfer).
   const createsCredit = type !== "income" && isCredit(accountId) && !initial;
   const offerInstallments = allowInstallments && createsCredit && !extra;
@@ -209,10 +254,16 @@ export function EntryForm({
   const tone = type === "income" ? "income" : type === "expense" ? "expense" : "neutral";
   // Balance preview: updates on every key. An unfinished expression ("100+") previews what's typed so far.
   const previewMinor = Math.max(evaluateAmountExpression(expression.replace(/[+\-−\s]+$/, ""), currency.exponent) ?? 0, 0);
-  const newEffect = balanceEffect({ type, amountMinor: previewMinor, accountId, toAccountId });
+  const newEffect = balanceEffect({ type, amountMinor: previewMinor, accountId, toAccountId, splits: shared ? splitParts : null });
   // Editing a saved transaction: its old amount is already in the balances, so take it back out first.
   const oldEffect = initial && initialAffectsBalance ? balanceEffect(initial) : new Map<number, number>();
-  const previewIds = [accountId, type === "transfer" && toAccountId !== accountId ? toAccountId : null];
+  const previewIds = [
+    ...new Set([
+      accountId,
+      ...(shared ? splits.map((row) => row.accountId) : []),
+      type === "transfer" && toAccountId !== accountId ? toAccountId : null,
+    ]),
+  ];
   const previewRows: BalancePreviewRow[] = previewIds.flatMap((id) => {
     const account = id === null ? undefined : accounts.find((candidate) => candidate.id === id);
     if (!account) return [];
@@ -228,8 +279,8 @@ export function EntryForm({
       },
     ];
   });
-  // The low-balance warning watches the account money leaves (expense / transfer source).
-  const source = type !== "income" ? previewRows.find((row) => row.accountId === accountId) : undefined;
+  // The low-balance warning watches every account money leaves (expense, shared expense, transfer source).
+  const sources = type !== "income" ? previewRows.filter((row) => (newEffect.get(row.accountId) ?? 0) < 0) : [];
   // Balances are in the home currency, so skip the preview for foreign amounts.
   const showPreview = !amountCurrency && previewRows.length > 0;
 
@@ -296,7 +347,13 @@ export function EntryForm({
               <SelectField
                 label="Account"
                 value={accountId}
-                options={type === "income" ? cashOptions : accountOptions}
+                options={
+                  shared
+                    ? cashOptions.filter((option) => !splits.some((row) => row.accountId === option.value))
+                    : type === "income"
+                      ? cashOptions
+                      : accountOptions
+                }
                 onChange={setAccountId}
               />
             </View>
@@ -319,6 +376,72 @@ export function EntryForm({
           </View>
         )}
 
+        {shared ? (
+          <View style={styles.splits}>
+            <View style={styles.restRow}>
+              <Text style={[styles.restLabel, { color: colors.textMuted }]}>
+                {firstAccountName} {type === "income" ? "gets" : "pays"} the rest
+              </Text>
+              <Text style={[styles.restValue, { color: restMinor > 0 ? colors.text : colors.expense }]}>
+                {formatMoney(Math.max(restMinor, 0))}
+              </Text>
+            </View>
+            {splits.map((row, index) => (
+              <View key={index} style={styles.splitRow}>
+                <View style={styles.flex}>
+                  <SelectField
+                    label={`Account ${index + 2}`}
+                    value={row.accountId}
+                    options={cashOptions.filter(
+                      (option) => option.value === row.accountId || !usedIds.includes(option.value),
+                    )}
+                    onChange={(value) => updateSplit(index, { accountId: value })}
+                    emptyMessage="Add another regular account to share a record. Credit accounts pay alone."
+                  />
+                </View>
+                <View style={styles.partBox}>
+                  <Text style={[styles.partLabel, { color: colors.textMuted }]}>Its part</Text>
+                  <TextInput
+                    value={row.text}
+                    onChangeText={(text) => updateSplit(index, { text })}
+                    keyboardType="decimal-pad"
+                    placeholder="0"
+                    placeholderTextColor={colors.textMuted}
+                    accessibilityLabel={`Account ${index + 2} part`}
+                    style={[styles.partInput, { color: colors.text, backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}
+                  />
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove account ${index + 2}`}
+                  hitSlop={8}
+                  onPress={() => setSplits((rows) => rows.filter((_, at) => at !== index))}
+                  style={[styles.removeSplit, { backgroundColor: colors.surfaceAlt }]}
+                >
+                  <X size={16} color={colors.text} />
+                </Pressable>
+              </View>
+            ))}
+            {amountMinor !== null && amountMinor > 0 && restMinor <= 0 ? (
+              <Text style={[styles.splitHint, { color: colors.expense }]}>
+                The other accounts must add up to less than the total, so {firstAccountName} {type === "income" ? "gets" : "pays"} the rest.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        {canAddSplit ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint={`Share this ${type} with another account. Type the total below; ${firstAccountName} ${type === "income" ? "gets" : "pays"} the rest.`}
+            onPress={() => setSplits((rows) => [...rows, { accountId: freeCash[0]?.value ?? null, text: "" }])}
+            style={styles.addSplit}
+            hitSlop={4}
+          >
+            <Plus size={16} color={colors.primary} />
+            <Text style={[styles.addSplitText, { color: colors.primary }]}>Add another account</Text>
+          </Pressable>
+        ) : null}
+
         <TextInput
           value={note}
           onChangeText={setNote}
@@ -332,9 +455,16 @@ export function EntryForm({
         {showPreview ? (
           <View style={[styles.date, styles.preview]}>
             <BalancePreview rows={previewRows} />
-            {source && previewMinor > 0 ? (
-              <NegativeBalanceWarning accountName={source.accountName} resultMinor={source.afterMinor} credit={source.credit} />
-            ) : null}
+            {previewMinor > 0
+              ? sources.map((source) => (
+                  <NegativeBalanceWarning
+                    key={source.accountId}
+                    accountName={source.accountName}
+                    resultMinor={source.afterMinor}
+                    credit={source.credit}
+                  />
+                ))
+              : null}
           </View>
         ) : null}
 
@@ -408,5 +538,24 @@ const styles = StyleSheet.create({
   date: { paddingHorizontal: spacing.lg },
   preview: { gap: spacing.sm },
   hint: { paddingHorizontal: spacing.lg, fontSize: font.small },
+  splits: { paddingHorizontal: spacing.lg, gap: spacing.sm },
+  restRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  restLabel: { fontSize: font.small, fontWeight: "600" },
+  restValue: { fontSize: font.body, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  splitRow: { flexDirection: "row", alignItems: "flex-end", gap: spacing.sm },
+  partBox: { width: 110, gap: spacing.xs },
+  partLabel: { fontSize: font.small, fontWeight: "600" },
+  partInput: {
+    minHeight: 48,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    fontSize: font.body,
+    textAlign: "right",
+  },
+  removeSplit: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", marginBottom: 6 },
+  splitHint: { fontSize: font.small },
+  addSplit: { flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingHorizontal: spacing.lg, minHeight: 32, alignSelf: "flex-start" },
+  addSplitText: { fontSize: font.small, fontWeight: "700" },
   hintBox: { paddingHorizontal: spacing.lg },
 });

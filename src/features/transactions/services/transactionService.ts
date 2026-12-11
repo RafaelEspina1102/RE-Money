@@ -42,6 +42,17 @@ export interface TransactionInput {
    * (owner decision 2026-12-11). `firstDue` is the first installment's due date.
    */
   installments?: (PlanInput & { firstDue: string | null }) | null;
+  /**
+   * Income/expense only: other regular accounts paying (or receiving) part of the amount
+   * (owner decision 2026-12-11). `accountId` takes the rest.
+   */
+  splits?: SplitInput[] | null;
+}
+
+/** Another account's part of a shared income/expense. */
+export interface SplitInput {
+  accountId: number | null;
+  amountMinor: number | null;
 }
 
 /** Converts a timestamp to the stored date fields. Exported for linked features. */
@@ -97,7 +108,9 @@ export function buildOrdinaryCommand(ex: DbExecutor, input: TransactionInput, ex
   const dates = dateFields(input.occurredAt);
   const keep = existing?.accountIds ?? [];
 
+  const splits = input.splits ?? [];
   if (input.type === "transfer") {
+    if (splits.length) throw validationError("A transfer can't be shared between accounts.", "account");
     const from = requireUsableAccount(ex, input.accountId, "From account", keep);
     const to = requireCashAccount(
       ex,
@@ -127,10 +140,41 @@ export function buildOrdinaryCommand(ex: DbExecutor, input: TransactionInput, ex
   if (category.archivedAt !== null && existing?.categoryId !== category.id) {
     throw validationError("Category is archived. Choose an active category.", "category");
   }
-  const signed = input.type === "income" ? amountMinor : -amountMinor;
+  // Shared record (owner decision 2026-12-11): regular accounts only; the first account pays the rest.
+  const parts = splits.map((split, index) => ({
+    accountId: requireCashAccount(
+      ex,
+      split.accountId,
+      `Account ${index + 2}`,
+      keep,
+      "A credit account pays alone. Only regular accounts can share a record.",
+    ),
+    amountMinor: requirePositiveAmount(split.amountMinor, "Each account's part"),
+  }));
+  let restMinor = amountMinor;
+  if (parts.length) {
+    const first = findAccount(ex, accountId);
+    if (first?.kind === "credit") {
+      throw validationError("A credit account pays alone. Only regular accounts can share a record.", "account");
+    }
+    const ids = [accountId, ...parts.map((part) => part.accountId)];
+    if (new Set(ids).size !== ids.length) throw validationError("Choose a different account for each part.", "account");
+    restMinor = amountMinor - parts.reduce((sum, part) => sum + part.amountMinor, 0);
+    if (restMinor <= 0) {
+      throw validationError(
+        `The other accounts must add up to less than the total, so ${first?.name ?? "the first account"} pays the rest.`,
+        "amount",
+      );
+    }
+  }
+  const sign = input.type === "income" ? 1 : -1;
   return {
     header: { type: input.type, amountMinor, note, categoryId: category.id, ...dates },
-    entries: [{ accountId, amountMinor: signed }],
+    // The first account's entry goes first: reading the record back finds it by entry order.
+    entries: [
+      { accountId, amountMinor: sign * restMinor },
+      ...parts.map((part) => ({ accountId: part.accountId, amountMinor: sign * part.amountMinor })),
+    ],
   };
 }
 
@@ -303,6 +347,8 @@ export async function bulkDeleteTransactions(ids: number[]): Promise<number> {
   });
 }
 
+export const SHARED_BULK_ACCOUNT = "Records paid from several accounts can't change account all at once; edit them one at a time.";
+
 /** One change applied to every selected record. */
 export type BulkChange = { categoryId: number } | { accountId: number } | { localDate: string };
 
@@ -328,6 +374,9 @@ export async function bulkUpdateTransactions(ids: number[], change: BulkChange):
     if ("accountId" in change && types.has("transfer")) {
       throw validationError("Transfers have two accounts; change them one at a time.", "account");
     }
+    if ("accountId" in change && records.some((record) => record.values.splits.length > 0)) {
+      throw validationError(SHARED_BULK_ACCOUNT, "account");
+    }
     for (const { id, values } of records) {
       const input: TransactionInput = { ...values };
       if ("categoryId" in change) input.categoryId = change.categoryId;
@@ -347,6 +396,8 @@ export interface TransactionFormValues {
   categoryId: number | null;
   occurredAt: number;
   note: string;
+  /** Other accounts of a shared income/expense, with their parts (positive). */
+  splits: { accountId: number; amountMinor: number }[];
 }
 
 export function getTransactionFormValues(id: number): TransactionFormValues {
@@ -363,14 +414,23 @@ function readTransactionValues(ex: DbExecutor, id: number): TransactionFormValue
   const entries = findEntries(ex, [id]);
   const negative = entries.find((entry) => entry.amountMinor < 0);
   const positive = entries.find((entry) => entry.amountMinor > 0);
+  // Shared income/expense: the first entry is the account that pays the rest.
+  const shared = row.type !== "transfer" && entries.length > 1;
   return {
     type: row.type,
     amountMinor: row.amountMinor,
-    accountId: row.type === "income" ? (positive?.accountId ?? null) : (negative?.accountId ?? null),
+    accountId: shared
+      ? entries[0].accountId
+      : row.type === "income"
+        ? (positive?.accountId ?? null)
+        : (negative?.accountId ?? null),
     toAccountId: row.type === "transfer" ? (positive?.accountId ?? null) : null,
     categoryId: row.categoryId,
     occurredAt: row.occurredAt,
     note: row.note ?? "",
+    splits: shared
+      ? entries.slice(1).map((entry) => ({ accountId: entry.accountId, amountMinor: Math.abs(entry.amountMinor) }))
+      : [],
   };
 }
 

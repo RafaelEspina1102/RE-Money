@@ -152,6 +152,8 @@ export function findEntries(ex: DbExecutor, transactionIds: number[]): EntryRow[
     .select()
     .from(transactionEntries)
     .where(inArray(transactionEntries.transactionId, transactionIds))
+    // Insert order: an income/expense paid from several accounts lists its first account first.
+    .orderBy(transactionEntries.id)
     .all();
 }
 
@@ -398,10 +400,20 @@ export function sumByType(
   if (options.period) conditions.push(sql`t.period = ${options.period}`);
   if (options.upToDate) conditions.push(sql`t.local_date <= ${options.upToDate}`);
   if (options.filter) conditions.push(...filterConditionsSql(options.filter, sql.raw("t.id"), sql.raw("t.category_id")));
+  const accountIds = options.filter?.accountIds ?? [];
+  // With an account filter, an income/expense paid from several accounts counts only the part on
+  // the chosen accounts (owner decision 2026-12-11). Single-account records and debt/credit extras
+  // (whose transaction isn't an income/expense) keep their amount.
+  const amount = accountIds.length
+    ? sql`CASE WHEN (SELECT o.type FROM transactions o WHERE o.id = t.id) IN ('income', 'expense')
+        THEN ABS(COALESCE((SELECT SUM(pe.amount_minor) FROM transaction_entries pe
+          WHERE pe.transaction_id = t.id AND pe.account_id IN (${idList(accountIds)})), 0))
+        ELSE t.amount_minor END`
+    : sql`t.amount_minor`;
   const row = ex.get<{ income: number | null; expense: number | null }>(sql`
     SELECT
-      SUM(CASE WHEN t.type = 'income' THEN t.amount_minor ELSE 0 END) AS income,
-      SUM(CASE WHEN t.type = 'expense' THEN t.amount_minor ELSE 0 END) AS expense
+      SUM(CASE WHEN t.type = 'income' THEN ${amount} ELSE 0 END) AS income,
+      SUM(CASE WHEN t.type = 'expense' THEN ${amount} ELSE 0 END) AS expense
     FROM ${ledgerPartsSql} t
     WHERE ${sql.join(conditions, sql` AND `)}
   `);

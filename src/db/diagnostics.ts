@@ -14,12 +14,21 @@ export interface IntegrityViolation {
  */
 const CHECKS: { check: string; query: ReturnType<typeof sql> }[] = [
   {
-    check: "income/expense must have exactly one entry with the right sign",
+    // One entry, or several on different regular accounts (shared record, owner decision 2026-12-11).
+    check: "income/expense must have entries on different accounts with the right sign adding up to the amount (several only on regular accounts)",
     query: sql`SELECT t.id FROM transactions t
-      WHERE t.type IN ('income','expense')
-      AND (SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) <> 1
-       OR t.type = 'income' AND EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id AND e.amount_minor <> t.amount_minor)
-       OR t.type = 'expense' AND EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id AND e.amount_minor <> -t.amount_minor)`,
+      WHERE t.type IN ('income','expense') AND (
+        (SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) = 0
+        OR (SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id)
+          <> (SELECT COUNT(DISTINCT e.account_id) FROM transaction_entries e WHERE e.transaction_id = t.id)
+        OR EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id
+          AND (CASE WHEN t.type = 'income' THEN e.amount_minor <= 0 ELSE e.amount_minor >= 0 END))
+        OR (SELECT SUM(e.amount_minor) FROM transaction_entries e WHERE e.transaction_id = t.id)
+          <> (CASE WHEN t.type = 'income' THEN t.amount_minor ELSE -t.amount_minor END)
+        OR ((SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) > 1
+          AND EXISTS (SELECT 1 FROM transaction_entries e JOIN accounts a ON a.id = e.account_id
+            WHERE e.transaction_id = t.id AND a.kind = 'credit'))
+      )`,
   },
   {
     check: "transfer must have two entries on different accounts summing to zero",

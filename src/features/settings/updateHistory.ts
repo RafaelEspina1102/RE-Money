@@ -24,9 +24,20 @@ export interface UpdateEntry {
 
 export const UPDATE_HISTORY: UpdateEntry[] = [
   {
+    version: "1.8.0",
+    build: 11,
+    date: "2026-12-11",
+    changes: [
+      { type: "new", text: "Pay one expense (or receive one income) with several accounts, for example Cash and Coins: on the + screen, type the total, tap + Add another account and type its part. The first account pays the rest, and it stays one record with one category." },
+      { type: "new", text: "A shared record shows its accounts in Records (\"Cash + Coins\") and each account's part when you open it. With an account filter, Expense and Income count only the part of the chosen accounts. A spreadsheet export lists one row per account." },
+      { type: "new", text: "Tutorial: a new page in Records and mistakes, \"One purchase, several accounts\", with an example to tap." },
+      { type: "improved", text: "Accounts: the Net worth card is now at the bottom of the list." },
+    ],
+  },
+  {
     version: "1.7.0",
     build: 10,
-    date: null,
+    date: "2026-12-11",
     changes: [
       { type: "new", text: "Installment plans: pay a card purchase or a debt in monthly installments. Turn on Pay in installments on the + screen (when paying with a credit account), in Add/Edit credit or in Add/Edit debt, then enter the number of months, the first due date and, if there is interest, the total to pay." },
       { type: "new", text: "Each installment has its own due date and reminder. Pay and Collect are filled in with what is due, and the credit or debt shows its schedule." },

@@ -13,7 +13,7 @@ import { font, spacing, useAppTheme } from "@/shared/theme/theme";
 
 import { useBulkDelete, useBulkUpdate, useRecords, useRecordSearch } from "../hooks/useTransactions";
 import { isFiltered, NO_FILTER, type RecordFilter, type RecordRow } from "../services/recordsService";
-import type { BulkChange } from "../services/transactionService";
+import { type BulkChange, SHARED_BULK_ACCOUNT } from "../services/transactionService";
 import { BulkEditSheet, type BulkEditAction } from "./BulkEditSheet";
 import { PeriodSummaryHeader, SearchSummaryHeader } from "./PeriodSummaryHeader";
 import { RecordFilterBar } from "./RecordFilterBar";
@@ -167,7 +167,11 @@ export function RecordsScreen({ hasAccounts }: { hasAccounts: boolean }) {
       types.has("transfer") || (types.has("income") && types.has("expense"))
         ? "Choose only expenses or only incomes to change their category."
         : undefined,
-    account: types.has("transfer") ? "Transfers have two accounts; change them one at a time." : undefined,
+    account: types.has("transfer")
+      ? "Transfers have two accounts; change them one at a time."
+      : selectedRows.some((row) => row.parts !== null)
+        ? SHARED_BULK_ACCOUNT
+        : undefined,
   };
 
   const confirmDelete = () => {

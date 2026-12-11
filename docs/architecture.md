@@ -124,6 +124,7 @@ The following decisions remove ambiguities in the original requirements. They ar
 8. **Archived accounts (2026-11-21).** An archived account is not part of Total balance, and records that only move money on archived accounts are hidden from Records, header totals, Analysis and Budget. Nothing is deleted; debt, credit and savings progress still count them, and a record that also touches an active account stays visible. Archived accounts and categories live in Recently deleted → Archived and can only be restored, never permanently deleted (an archived category still shows and counts its records). This replaces the earlier rule that reports include archived accounts (§10.3). See `docs/features/transactions.md`.
 9. **Records and Accounts filters (2026-11-21).** Records can be filtered by any mix of accounts and categories; Expense, Income and Total balance follow the filter. The Accounts total can be limited to chosen accounts. See `docs/features/transactions.md`.
 10. **Debt extras (2026-12-03).** Money paid beyond what was borrowed is an expense; money received beyond what was lent is income. The split is derived from the ledger, never stored, uses the automatic categories "Debt interest" / "Lending interest", and applies to past debts too. See `docs/features/debts.md`.
+11. **Shared records (2026-12-11).** One income or expense may be paid from (or into) several regular accounts: one header with the total and one category, one entry per account. The user types the total and each other account's part; the first account takes the rest. Credit accounts can't share a record. With an account filter, totals count only the chosen accounts' part. See `docs/features/transactions.md` → Paid from several accounts.
 
 ### 2.3 Explicitly out of scope for v1
 
@@ -1196,9 +1197,9 @@ Entries are signed:
 
 - **Positive** means the account's balance increases.
 - **Negative** means the account's balance decreases.
-- The magnitude is always the transaction amount, except in a transfer where the same amount appears once negative and once positive.
+- The magnitude is always the transaction amount, except in a transfer where the same amount appears once negative and once positive, and in a shared income/expense where each account's entry holds its part.
 
-This is a **single-entry line ledger per account**, not a full double-entry accounting system. There are no system equity/income/expense accounts and no requirement that all entries in a transaction sum to zero. Income and expense have an external counterparty, so they naturally have only one real-account entry.
+This is a **single-entry line ledger per account**, not a full double-entry accounting system. There are no system equity/income/expense accounts and no requirement that all entries in a transaction sum to zero. Income and expense have an external counterparty, so they usually have one real-account entry; a shared record (§2.2 #11) has one entry per account, adding up to the amount.
 
 **Why not full double-entry:** Full double-entry would require virtual system accounts for income, expense, equity, liabilities, and receivables, plus balancing rules and reports that a junior developer must learn. It is correct for a general ledger, but it adds ceremony without improving the product's required answers: "How much is in this account?", "How much did I spend this month?", "How much do I still owe?" The derived single-entry model answers those directly and can be upgraded later if a strict accounting export is ever needed.
 
@@ -1241,8 +1242,8 @@ Every event below is created atomically. "Account entry" means one or two rows i
 
 | Event | `transactions.type` | Linked entity | Account entries | What is derived |
 |---|---|---|---|---|
-| Income | `income` | Category (`kind = income`) | `+A` to chosen account | Income analysis, cash-flow inflow, records. |
-| Expense | `expense` | Category (`kind = expense`) | `-A` from chosen account | Expense analysis, budget spent, cash-flow outflow, records. |
+| Income | `income` | Category (`kind = income`) | `+A` to chosen account (shared: `+part` to each regular account, Σ = A) | Income analysis, cash-flow inflow, records. |
+| Expense | `expense` | Category (`kind = expense`) | `-A` from chosen account (shared: `-part` from each regular account, Σ = A) | Expense analysis, budget spent, cash-flow outflow, records. |
 | Transfer | `transfer` | None | `-A` from source, `+A` to destination | Account balances, records, cash-flow internal movement. No income/expense. |
 | Borrowing | `debt_borrow` | Debt (`direction = borrowed`), optional account | `+A` to account if account chosen; no entry if not | Account balance, debt payable `+A`, cash-flow inflow, records. |
 | Lending | `debt_lend` | Debt (`direction = lent`), optional account | `-A` from account if account chosen; no entry if not | Account balance, debt receivable `+A`, cash-flow outflow, records. |
@@ -1584,7 +1585,7 @@ If any statement throws, the transaction rolls back. The UI receives an error an
 
 These invariants must hold after every committed operation. They are enforced by a combination of service validation, database constraints, and tests.
 
-1. Every `income`/`expense` transaction has exactly one entry and one category of the matching kind.
+1. Every `income`/`expense` transaction has one category of the matching kind and at least one entry: entries are on different accounts, each with the type's sign, and add up to ±`amount_minor`. More than one entry (a shared record, §2.2 #11) only on regular accounts.
 2. Every `transfer` has exactly two entries, one negative and one positive, for two different accounts, summing to zero.
 3. Every `debt_borrow`, `debt_lend`, `debt_repay`, and `debt_collect` has the correct debt ID and direction.
 4. Every `credit_payment` has a credit ID.

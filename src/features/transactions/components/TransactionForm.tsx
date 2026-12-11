@@ -37,6 +37,7 @@ export function TransactionForm({
       expenseCategories={expenseCategories}
       typeLocked={id !== null}
       allowInstallments={id === null}
+      allowSplits
       preferredAccountId={id === null ? preferredAccountId : null}
       pending={create.pending || update.pending}
       error={create.error ?? update.error}
