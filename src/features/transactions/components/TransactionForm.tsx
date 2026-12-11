@@ -13,10 +13,19 @@ export interface TransactionFormProps {
   accounts: AccountChoice[];
   incomeCategories: CategoryChoice[];
   expenseCategories: CategoryChoice[];
+  /** New record: start on this account (from the home-screen widget's + Expense). */
+  preferredAccountId?: number | null;
 }
 
 /** The + screen: a one-off income, expense or transfer. */
-export function TransactionForm({ id, initial, accounts, incomeCategories, expenseCategories }: TransactionFormProps) {
+export function TransactionForm({
+  id,
+  initial,
+  accounts,
+  incomeCategories,
+  expenseCategories,
+  preferredAccountId = null,
+}: TransactionFormProps) {
   const create = useCreateTransaction();
   const update = useUpdateTransaction();
   const [idempotencyKey] = useState(newIdempotencyKey);
@@ -27,6 +36,8 @@ export function TransactionForm({ id, initial, accounts, incomeCategories, expen
       incomeCategories={incomeCategories}
       expenseCategories={expenseCategories}
       typeLocked={id !== null}
+      allowInstallments={id === null}
+      preferredAccountId={id === null ? preferredAccountId : null}
       pending={create.pending || update.pending}
       error={create.error ?? update.error}
       onSubmit={async (values) =>

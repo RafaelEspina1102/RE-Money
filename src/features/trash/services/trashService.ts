@@ -7,6 +7,7 @@ import { type DataTableKey, INSERT_ORDER, insertRows, selectRows, type StoredRow
 import { invalidStateError, notFoundError } from "@/shared/lib/errors";
 
 import { ensureDebtExtraCategories } from "../../debts/services/debtExtraService";
+import { syncAllCreditPaymentEntries } from "../../credits/services/creditEntrySync";
 import {
   deleteAllTrash,
   deleteExpiredTrash,
@@ -145,6 +146,8 @@ export async function restoreFromTrash(id: number): Promise<void> {
       throw error;
     }
     for (const update of payload.updates ?? []) applyUpdate(tx, update);
+    // A restored card payment can change the interest split of the others.
+    syncAllCreditPaymentEntries(tx);
     ensureDebtExtraCategories(tx);
     const violations = findIntegrityViolations(tx);
     if (violations.length > 0) {

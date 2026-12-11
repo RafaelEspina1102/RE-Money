@@ -3,7 +3,15 @@ import type { DebtDirection, TransactionType } from "@/db/schema";
 import { todayLocalDate } from "@/shared/lib/dates";
 import { compareObligations } from "@/shared/lib/obligations";
 import { invalidStateError, notFoundError, validationError } from "@/shared/lib/errors";
-import { cleanNote, optionalLocalDate, requireName, requirePositiveAmount } from "@/shared/lib/validation";
+import { type PlanView, planOf, totalToPay } from "@/shared/lib/installments";
+import {
+  cleanNote,
+  cleanPlan,
+  optionalLocalDate,
+  type PlanInput,
+  requireName,
+  requirePositiveAmount,
+} from "@/shared/lib/validation";
 
 import { findAccount } from "../../accounts/repositories/accountRepository";
 import {
@@ -13,7 +21,7 @@ import {
   findLinkedTransactions,
   findTransaction,
   insertLedgerTransaction,
-  listDebtExtras,
+  listExtras,
   replaceLedgerTransaction,
   sumLinked,
   sumLinkedByEntity,
@@ -52,33 +60,43 @@ export interface DebtView {
   name: string;
   icon: string;
   principalMinor: number;
+  /** What has to be paid in all: the plan's total (amount + interest), or the amount. */
+  totalMinor: number;
   paidMinor: number;
   outstandingMinor: number;
-  /** Paid/collected beyond the amount (e.g. interest). Counts as expense/income (owner decision 2026-12-03). */
+  /** Paid/collected beyond the total (e.g. interest). Counts as expense/income (owner decision 2026-12-03). */
   overpaidMinor: number;
   settled: boolean;
   startDate: string;
+  /** The deadline, or with a plan the next installment's due date (the last one once paid). */
   dueDate: string | null;
   overdue: boolean;
+  /** Installment plan (owner decision 2026-12-11), or null. */
+  plan: PlanView | null;
   archived: boolean;
   note: string | null;
 }
 
 function toView(row: DebtRow, paidMinor: number, today: string): DebtView {
-  const outstandingMinor = Math.max(row.principalMinor - paidMinor, 0);
+  const totalMinor = totalToPay(row, row.principalMinor);
+  const outstandingMinor = Math.max(totalMinor - paidMinor, 0);
+  const plan = planOf(row, row.principalMinor, paidMinor);
+  const dueDate = plan ? (plan.next?.dueDate ?? plan.finalDate) : row.dueDate;
   return {
     id: row.id,
     direction: row.direction,
     name: row.name,
     icon: row.icon,
     principalMinor: row.principalMinor,
+    totalMinor,
     paidMinor,
     outstandingMinor,
-    overpaidMinor: Math.max(paidMinor - row.principalMinor, 0),
+    overpaidMinor: Math.max(paidMinor - totalMinor, 0),
     settled: outstandingMinor === 0,
     startDate: row.startDate,
-    dueDate: row.dueDate,
-    overdue: row.dueDate !== null && row.dueDate < today && outstandingMinor > 0,
+    dueDate,
+    overdue: dueDate !== null && dueDate < today && outstandingMinor > 0,
+    plan,
     archived: row.archivedAt !== null,
     note: row.note,
   };
@@ -155,7 +173,7 @@ export function getDebtDetail(id: number): DebtDetail {
     db,
     linked.map((t) => t.id),
   );
-  const extras = listDebtExtras(db);
+  const extras = listExtras(db);
   const movements = linked.map<Movement>((t) => {
     const entry = entries.find((e) => e.transactionId === t.id);
     return {
@@ -186,9 +204,12 @@ export interface DebtInput {
   principalMinor: number | null;
   /** Date (and time, for the funding transaction) the money changed hands. */
   occurredAt: number;
+  /** Deadline, or with a plan the first installment's due date. */
   dueDate: string | null;
   accountId: number | null;
   note: string;
+  /** Installment plan; null/undefined = none. */
+  plan?: PlanInput | null;
 }
 
 function cleanInput(input: DebtInput) {
@@ -209,6 +230,7 @@ function cleanInput(input: DebtInput) {
     dates,
     dueDate,
     note: cleanNote(input.note),
+    ...cleanPlan(input.plan, principalMinor, dueDate),
   };
 }
 
@@ -227,6 +249,8 @@ export async function createDebt(input: DebtInput): Promise<number> {
       accountId,
       securedAccountId: null,
       note: clean.note,
+      installmentCount: clean.installmentCount,
+      totalMinor: clean.totalMinor,
     });
     if (accountId !== null) {
       const signed = clean.direction === "borrowed" ? clean.principalMinor : -clean.principalMinor;
@@ -278,6 +302,8 @@ export function insertSecurityDeposit(
     accountId,
     securedAccountId: input.creditAccountId,
     note: null,
+    installmentCount: null,
+    totalMinor: null,
   });
   insertLedgerTransaction(
     tx,
@@ -323,6 +349,9 @@ export interface DebtForm {
   accountId: number | null;
   note: string;
   paidMinor: number;
+  installmentCount: number | null;
+  /** Plan total to pay, or null when it is the amount. */
+  totalMinor: number | null;
 }
 
 export function getDebtForm(id: number): DebtForm {
@@ -343,6 +372,8 @@ export function getDebtForm(id: number): DebtForm {
     accountId: row.accountId,
     note: row.note ?? "",
     paidMinor: paidFor(db, row),
+    installmentCount: row.installmentCount,
+    totalMinor: row.totalMinor,
   };
 }
 
@@ -366,6 +397,8 @@ export async function updateDebt(id: number, input: DebtInput): Promise<void> {
       startDate: clean.dates.localDate,
       dueDate: clean.dueDate,
       note: clean.note,
+      installmentCount: clean.installmentCount,
+      totalMinor: clean.totalMinor,
     });
     const funding = findLinkedTransactions(tx, { debtId: id }).find(
       (t) => t.type === FUNDING_TYPE[row.direction],
@@ -390,7 +423,7 @@ export async function updateDebt(id: number, input: DebtInput): Promise<void> {
  * Pay (borrowed) or collect (lent). Partial payments are allowed, and so is
  * paying/collecting more than what's left (owner decision 2026-11-16), e.g. interest.
  * The payment itself is not income or expense; only what goes past the debt's amount
- * is, and that split is derived (`debtExtrasSql`), so one full-amount record is stored.
+ * is, and that split is derived (`extrasSql`), so one full-amount record is stored.
  */
 export async function recordDebtPayment(debtId: number, input: MovementInput): Promise<number> {
   return runWrite((tx) => {

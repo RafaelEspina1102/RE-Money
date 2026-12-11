@@ -9,10 +9,17 @@ import { FloatingCard } from "@/shared/components/FloatingCard";
 import { useFormatMoney } from "@/shared/components/MoneyText";
 import type { AccountChoice } from "@/shared/components/MovementForm";
 import { SelectField } from "@/shared/components/Pickers";
+import {
+  InstallmentFields,
+  type InstallmentState,
+  useInitialInstallments,
+  useInstallmentPlan,
+} from "@/shared/components/InstallmentFields";
 
 import { useCreateDebt, useUpdateDebt } from "../hooks/useDebts";
 import type { DebtForm } from "../services/debtService";
 import { isDirty, useDiscardGuard } from "@/shared/hooks/useDiscardGuard";
+import { addMonthsToLocalDate, toLocalDate } from "@/shared/lib/dates";
 
 /**
  * Add/edit debt (product spec §7): Borrowing | Lending, name, amount, date,
@@ -31,9 +38,13 @@ export function DebtFormCard({ initial, accounts }: { initial: DebtForm | null; 
   const [dueDate, setDueDate] = useState<string | null>(initial?.dueDate ?? null);
   const [accountId, setAccountId] = useState<number | null>(initial?.accountId ?? null);
   const [note, setNote] = useState(initial?.note ?? "");
+  const initialInstallments = useInitialInstallments();
+  const toPlan = useInstallmentPlan();
+  const [installments, setInstallments] = useState<InstallmentState>(() => initialInstallments(initial));
 
-  const [initialSnapshot] = useState(() => ({ direction, name, amount, occurredAt, dueDate, accountId, note }));
-  const { leave } = useDiscardGuard(isDirty({ direction, name, amount, occurredAt, dueDate, accountId, note }, initialSnapshot));
+  const form = { direction, name, amount, occurredAt, dueDate, accountId, note, installments };
+  const [initialSnapshot] = useState(() => form);
+  const { leave } = useDiscardGuard(isDirty(form, initialSnapshot));
   const save = async () => {
     const input = {
       direction,
@@ -44,6 +55,7 @@ export function DebtFormCard({ initial, accounts }: { initial: DebtForm | null; 
       dueDate,
       accountId,
       note,
+      plan: toPlan(installments),
     };
     const result = initial ? await update.mutate(initial.id, input) : await create.mutate(input);
     if (result.ok) leave();
@@ -90,7 +102,23 @@ export function DebtFormCard({ initial, accounts }: { initial: DebtForm | null; 
         </Muted>
       ) : null}
       <DateTimeField label="Date" value={occurredAt} onChange={setOccurredAt} />
-      <DateField label="Deadline (optional)" value={dueDate} onChange={setDueDate} optional />
+      {installments.enabled ? null : (
+        <DateField label="Deadline (optional)" value={dueDate} onChange={setDueDate} optional />
+      )}
+      <InstallmentFields
+        state={installments}
+        onChange={(next) => {
+          // The first installment needs a date: default to a month after the debt date.
+          if (next.enabled && !installments.enabled && !dueDate) {
+            setDueDate(addMonthsToLocalDate(toLocalDate(new Date(occurredAt)), 1));
+          }
+          setInstallments(next);
+        }}
+        amountMinor={parse(amount)}
+        firstDue={dueDate}
+        onFirstDueChange={setDueDate}
+        receiving={direction === "lent"}
+      />
       {initial ? (
         <Muted>
           {initial.accountId

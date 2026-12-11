@@ -3,7 +3,7 @@ import type { CategoryKind } from "@/db/schema";
 
 import { findCategory, insertCategory, listCategories } from "../../categories/repositories/categoryRepository";
 import { readAllSettings, writeSetting } from "../../settings/repositories/settingsRepository";
-import { DEBT_EXTRA_CATEGORY_SETTING, listDebtExtras } from "../../transactions/repositories/ledgerRepository";
+import { DEBT_EXTRA_CATEGORY_SETTING, listExtras } from "../../transactions/repositories/ledgerRepository";
 
 /** Created when first needed. Found again by ID, so the user may rename or restyle them. */
 const DEFAULTS: Record<CategoryKind, { name: string; icon: string; color: string }> = {
@@ -27,7 +27,7 @@ export function debtExtraCategoryName(ex: DbExecutor, kind: CategoryKind): strin
  * 2026-12-03). Call inside `runWrite` after anything that can create an extra.
  */
 export function ensureDebtExtraCategories(ex: DbExecutor): void {
-  const kinds = new Set([...listDebtExtras(ex).values()].map((extra) => extra.type));
+  const kinds = new Set([...listExtras(ex).values()].map((extra) => extra.type));
   for (const kind of kinds) {
     if (savedCategory(ex, kind)) continue;
     const { name, icon, color } = DEFAULTS[kind];

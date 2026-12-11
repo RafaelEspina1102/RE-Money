@@ -60,8 +60,8 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
 - `src/features/settings/{repositories/resetRepository,services/resetService}.ts` + `(modals)/reset.tsx`
   — Start over: `records` (keep accounts at 0 + categories) or `everything` (fresh install).
 - `src/features/notifications/**` + `src/providers/ReminderNotifier.tsx` — deadline reminders. `reminderService`
-  derives them (debts, credits, running savings goals, recurrences' next date) against per-kind reminder days in
-  `app_settings` (`reminder_days_*`, `reminder_phone`); `reminders_seen` drives the bell's red dot, and
+  derives them (debts, credits, running savings goals, recurrences' next date, and the backup reminder from
+  `last_backup_at` + `reminder_backup_days`) against per-kind reminder days in `app_settings` (`reminder_days_*`, `reminder_phone`); `reminders_seen` drives the bell's red dot, and
   `reminder_push_log` stops phone notifications repeating. `phoneNotifications.ts` is the only `expo-notifications`
   code (local scheduling, 9:00 on the reminder day). `NotificationBell` lives in `AppHeader`; `ObligationRow` turns
   red and shakes inside the window (`src/shared/lib/reminders.ts`).
@@ -82,6 +82,27 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
 - `ledgerPartsSql` in `ledgerRepository.ts` — `transactions` with debt extras (paid/received beyond the principal) split off
   as `expense`/`income`. Income/expense, budget and cash-flow reports must select `FROM ${ledgerPartsSql} t`, not
   `transactions`. Automatic categories: `src/features/debts/services/debtExtraService.ts`.
+- `extrasSql` / `listExtras` in `ledgerRepository.ts` — the derived extra/interest part of each debt or card payment (one formula,
+  mirrored in JS by `interestShare` in `src/shared/lib/installments.ts`). Don't recompute extras anywhere else.
+- Installment plans: `installment_count` / `total_minor` on `debts` and `credits`; `src/shared/lib/installments.ts` (schedule,
+  progress, `planOf`, `totalToPay`), `cleanPlan` in `validation.ts`, `src/shared/components/{InstallmentFields,InstallmentSchedule}.tsx`.
+  Card payment entries with interest are re-split by `syncCreditPaymentEntries` (`src/features/credits/services/creditEntrySync.ts`):
+  call it after any credit payment or plan change. Rules in `docs/features/debts.md` → Installment plans.
+- CSV export: `src/features/transactions/{repositories/exportRepository,services/csvExportService}.ts`, `src/shared/lib/csv.ts`;
+  `src/shared/lib/shareFile.ts` (`writeAndShare`) is shared with backups.
+- `src/features/upcoming/**` — Upcoming screen (sidebar): composes recurrences (`listUpcomingOccurrences`), debts and credits; no repository.
+- Records search + bulk actions: `searchRecords` (`recordsService.ts`, all months, newest 300) and `bulkDeleteTransactions` /
+  `bulkUpdateTransactions` (`transactionService.ts`; one bin entry per bulk delete; edits go through `applyTransactionUpdate`,
+  the same sync path as a single edit). `RecordsScreen` owns the filter, search and selection state (selection is keyed to the
+  month/search/filter, so it clears without effects). Rules in `docs/features/transactions.md` → Search / Bulk actions.
+- `src/features/accounts/services/netWorthService.ts` — Net worth card (Accounts tab): composes accounts, savings, debts and credits
+  totals; no repository. `/debts?tab=credit` opens the Credit tab.
+- Home-screen widget (`react-native-android-widget`): `package.json` `main` is `index.ts`, which registers the widget task handler
+  and setup screen, then imports `expo-router/entry` (keep it last). `src/features/widgets/**`: `widgetService` (per-widget choice in
+  `app_settings` as `widget_<id>`, balances as of today), `components/BalanceWidget.tsx` (the drawn widget), `widgetTaskHandler.tsx`
+  (headless: Android adds/resizes/hourly refresh), `components/WidgetSetupScreen.tsx` (Android's setup screen; own providers via
+  `src/providers/DatabaseGate.tsx`, no router). `src/providers/WidgetUpdater.tsx` redraws widgets after every DB change. Rules in
+  `docs/features/widget.md`.
 - `scripts/make-icons.mjs` — regenerates the app icon PNGs (Lucide wallet on `#1E6FD9`).
 
 ## Gotchas
@@ -110,5 +131,8 @@ feature. Owner decisions in `docs/architecture.md` §2.2 win over MoneyWallet wh
 - Renaming a generated migration: drizzle-kit also writes an `import mNNNN from './NNNN_<random>.sql'` line in
   `drizzle/migrations.js`. Replace that line (don't add a second one) and update the tag in `meta/_journal.json`.
   tsc and lint don't check `migrations.js`; a duplicate import only fails at bundle time (EAS build 1.4.0 failed this way).
+- Widget components are called as plain functions by `react-native-android-widget`: keep `"use no memo"` at the top of
+  every file that defines or renders them (the React Compiler is on), never use hooks in them, and never put `null` inside a
+  mapped children array (only top-level `cond ? x : null` children are filtered).
 - Validate after changes: `npx tsc --noEmit`, `npm run lint`, `npx drizzle-kit check`. Before an EAS build, also run
   `npx expo export --platform android --output-dir <scratch dir>` to catch bundling errors locally.

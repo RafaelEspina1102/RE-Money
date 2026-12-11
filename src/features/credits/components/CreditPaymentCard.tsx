@@ -1,5 +1,6 @@
 import { Muted } from "@/shared/components/controls";
 import { FloatingCard } from "@/shared/components/FloatingCard";
+import { useFormatMoney } from "@/shared/components/MoneyText";
 import { type AccountChoice, MovementForm, type MovementValues } from "@/shared/components/MovementForm";
 
 import { useCreditDetail, useRecordCreditPayment, useUpdateCreditPayment } from "../hooks/useCredits";
@@ -14,6 +15,7 @@ export function CreditPaymentCard({
   edit?: { transactionId: number; values: MovementValues };
 }) {
   const { data } = useCreditDetail(id);
+  const formatMoney = useFormatMoney();
   const pay = useRecordCreditPayment();
   const update = useUpdateCreditPayment();
   if (!data) {
@@ -28,11 +30,20 @@ export function CreditPaymentCard({
   return (
     <MovementForm
       title={edit ? `Edit payment · ${data.name}` : `Pay ${data.name}`}
-      intro="Credit payments reduce what you owe. They are not counted as expenses."
+      intro={
+        data.plan && !edit
+          ? `Installment ${data.plan.paidCount + 1} of ${data.plan.count}${
+              data.plan.next ? `: ${formatMoney(data.plan.next.dueMinor)} due` : ""
+            }. You can change the amount.${
+              data.plan.interestMinor > 0 ? " Each payment's share of the interest counts as an expense." : ""
+            }`
+          : "Credit payments reduce what you owe. They are not counted as expenses."
+      }
       accountLabel="Pay from account"
       accounts={accounts}
       maxMinor={edit ? data.outstandingMinor + edit.values.amountMinor! : data.outstandingMinor}
       maxLabel="Remaining"
+      suggestedAmountMinor={edit ? null : (data.plan?.next?.dueMinor ?? null)}
       submitLabel={edit ? "Save" : "Pay"}
       pending={pay.pending || update.pending}
       error={pay.error ?? update.error}

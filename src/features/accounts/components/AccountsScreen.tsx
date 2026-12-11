@@ -15,6 +15,7 @@ import { MoveButtons } from "@/shared/components/MoveButtons";
 
 import { useAccountOptions, useAccountsList, useAllTimeSummary, useMoveAccount, useRestoreAccount } from "../hooks/useAccounts";
 import type { AccountView } from "../services/accountService";
+import { NetWorthCard } from "./NetWorthCard";
 
 /**
  * All-time totals shared by the Accounts and Categories tabs (architecture §2.2 #7).
@@ -247,6 +248,7 @@ export function AccountsScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.list}>
+      <NetWorthCard />
       <SectionHeader
         title="Accounts"
         right={

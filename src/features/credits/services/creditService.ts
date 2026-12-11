@@ -2,7 +2,15 @@ import { db, type DbExecutor, runWrite } from "@/db/client";
 import { todayLocalDate } from "@/shared/lib/dates";
 import { compareObligations } from "@/shared/lib/obligations";
 import { invalidStateError, notFoundError, validationError } from "@/shared/lib/errors";
-import { cleanNote, optionalLocalDate, requireName, requirePositiveAmount } from "@/shared/lib/validation";
+import { type PlanView, planOf, totalToPay } from "@/shared/lib/installments";
+import {
+  cleanNote,
+  cleanPlan,
+  optionalLocalDate,
+  type PlanInput,
+  requireName,
+  requirePositiveAmount,
+} from "@/shared/lib/validation";
 
 import { findAccount } from "../../accounts/repositories/accountRepository";
 import {
@@ -13,6 +21,7 @@ import {
   findTransaction,
   insertLedgerTransaction,
   type LedgerEntry,
+  listExtras,
   replaceLedgerTransaction,
   sumLinked,
   sumLinkedByEntity,
@@ -33,17 +42,25 @@ import {
   updateCreditRow,
 } from "../repositories/creditRepository";
 import { captureToTrash, snapshotRows, snapshotTransactions } from "../../trash/services/trashService";
+import { ensureDebtExtraCategories } from "../../debts/services/debtExtraService";
+import { syncCreditPaymentEntries } from "./creditEntrySync";
 
 export interface CreditView {
   id: number;
   name: string;
   icon: string;
+  /** The price / amount spent. */
   owedMinor: number;
+  /** What has to be paid in all: the plan's total (price + interest), or the amount. */
+  totalMinor: number;
   paidMinor: number;
   outstandingMinor: number;
   settled: boolean;
+  /** The deadline, or with a plan the next installment's due date (the last one once paid). */
   dueDate: string | null;
   overdue: boolean;
+  /** Installment plan (owner decision 2026-12-11), or null. */
+  plan: PlanView | null;
   archived: boolean;
   note: string | null;
   /** Credit account it was spent/transferred from (payments replenish it); null for a hand-entered credit. */
@@ -60,17 +77,22 @@ function sourceKind(ex: DbExecutor, row: CreditRow): CreditView["source"] {
 }
 
 function toView(row: CreditRow, paidMinor: number, today: string, ex: DbExecutor = db): CreditView {
-  const outstandingMinor = Math.max(row.initialOwedMinor - paidMinor, 0);
+  const totalMinor = totalToPay(row, row.initialOwedMinor);
+  const outstandingMinor = Math.max(totalMinor - paidMinor, 0);
+  const plan = planOf(row, row.initialOwedMinor, paidMinor);
+  const dueDate = plan ? (plan.next?.dueDate ?? plan.finalDate) : row.dueDate;
   return {
     id: row.id,
     name: row.name,
     icon: row.icon,
     owedMinor: row.initialOwedMinor,
+    totalMinor,
     paidMinor,
     outstandingMinor,
     settled: outstandingMinor === 0,
-    dueDate: row.dueDate,
-    overdue: row.dueDate !== null && row.dueDate < today && outstandingMinor > 0,
+    dueDate,
+    overdue: dueDate !== null && dueDate < today && outstandingMinor > 0,
+    plan,
     archived: row.archivedAt !== null,
     note: row.note,
     accountId: row.accountId,
@@ -116,6 +138,8 @@ export interface CreditDetail extends CreditView {
     deletable: boolean;
     /** The expense/transfer that created a credit-account credit (edit it with the credit). */
     isSource: boolean;
+    /** Interest share of this payment (counted as expense). */
+    interestMinor: number;
   }[];
 }
 
@@ -130,6 +154,7 @@ export function getCreditDetail(id: number): CreditDetail {
     all.map((t) => t.id),
   );
   const view = toView(row, paidFor(db, id), todayLocalDate());
+  const extras = listExtras(db);
   return {
     ...view,
     movements: all.map((t) => {
@@ -146,6 +171,7 @@ export function getCreditDetail(id: number): CreditDetail {
         // The expense/transfer that created the credit goes with the credit itself.
         deletable: !isSource,
         isSource,
+        interestMinor: isSource ? 0 : (extras.get(t.id)?.extraMinor ?? 0),
       };
     }),
   };
@@ -155,17 +181,23 @@ export interface CreditInput {
   name: string;
   icon: string;
   owedMinor: number | null;
+  /** Deadline, or with a plan the first installment's due date. */
   dueDate: string | null;
   note: string;
+  /** Installment plan; null/undefined = none. */
+  plan?: PlanInput | null;
 }
 
 function cleanInput(input: CreditInput) {
+  const initialOwedMinor = requirePositiveAmount(input.owedMinor, "Amount to be paid");
+  const dueDate = optionalLocalDate(input.dueDate);
   return {
     name: requireName(input.name, "Credit name"),
     icon: input.icon || "credit-card",
-    initialOwedMinor: requirePositiveAmount(input.owedMinor, "Amount to be paid"),
-    dueDate: optionalLocalDate(input.dueDate),
+    initialOwedMinor,
+    dueDate,
     note: cleanNote(input.note),
+    ...cleanPlan(input.plan, initialOwedMinor, dueDate),
   };
 }
 
@@ -179,6 +211,9 @@ export interface CreditForm {
   paidMinor: number;
   source: "expense" | "transfer" | null;
   accountName: string | null;
+  installmentCount: number | null;
+  /** Plan total to pay, or null when it is the amount. */
+  totalMinor: number | null;
 }
 
 export function getCreditForm(id: number): CreditForm {
@@ -194,6 +229,8 @@ export function getCreditForm(id: number): CreditForm {
     paidMinor: paidFor(db, id),
     source: sourceKind(db, row),
     accountName: row.accountId !== null ? (findAccount(db, row.accountId)?.name ?? null) : null,
+    installmentCount: row.installmentCount,
+    totalMinor: row.totalMinor,
   };
 }
 
@@ -212,8 +249,10 @@ export interface CreditPurchaseInput {
   /** Transfer only: the regular account that receives the money. */
   toAccountId: number | null;
   amountMinor: number | null;
+  /** Deadline, or with a plan the first installment's due date. */
   dueDate: string | null;
   note: string;
+  plan?: PlanInput | null;
 }
 
 /**
@@ -237,7 +276,7 @@ export async function createCreditPurchase(input: CreditPurchaseInput): Promise<
       occurredAt: Date.now(),
       note: input.note,
     });
-    const { creditId } = insertOrdinaryTransaction(tx, command, {}, dueDate);
+    const { creditId } = insertOrdinaryTransaction(tx, command, {}, dueDate, input.plan);
     if (creditId === null) throw invalidStateError("The credit could not be created.");
     return creditId;
   });
@@ -248,8 +287,13 @@ export async function updateCredit(id: number, input: CreditInput): Promise<void
   return runWrite((tx) => {
     const row = findCredit(tx, id);
     if (!row) throw notFoundError("credit");
-    if (clean.initialOwedMinor < paidFor(tx, id)) {
-      throw validationError("The amount can't be less than what was already paid.", "amount");
+    if (totalToPay(clean, clean.initialOwedMinor) < paidFor(tx, id)) {
+      throw validationError(
+        clean.installmentCount !== null
+          ? "The total to pay can't be less than what was already paid."
+          : "The amount can't be less than what was already paid.",
+        "amount",
+      );
     }
     if (row.sourceTransactionId !== null) {
       // Keep the expense/transfer that created it the same amount (like a debt's funding).
@@ -274,10 +318,19 @@ export async function updateCredit(id: number, input: CreditInput): Promise<void
         );
       }
       // Its name and icon come from the category / destination account.
-      updateCreditRow(tx, id, { initialOwedMinor: clean.initialOwedMinor, dueDate: clean.dueDate, note: clean.note });
-      return;
+      updateCreditRow(tx, id, {
+        initialOwedMinor: clean.initialOwedMinor,
+        dueDate: clean.dueDate,
+        note: clean.note,
+        installmentCount: clean.installmentCount,
+        totalMinor: clean.totalMinor,
+      });
+    } else {
+      updateCreditRow(tx, id, clean);
     }
-    updateCreditRow(tx, id, clean);
+    // A new amount or plan changes every payment's interest share.
+    syncCreditPaymentEntries(tx, id);
+    ensureDebtExtraCategories(tx);
   });
 }
 
@@ -293,12 +346,12 @@ export async function recordCreditPayment(creditId: number, input: MovementInput
     const credit = findCredit(tx, creditId);
     if (!credit) throw notFoundError("credit");
     const movement = validateMovement(tx, input);
-    const outstanding = credit.initialOwedMinor - paidFor(tx, creditId);
+    const outstanding = totalToPay(credit, credit.initialOwedMinor) - paidFor(tx, creditId);
     if (outstanding <= 0) throw invalidStateError("This credit is already paid off.");
     if (movement.amountMinor > outstanding) {
       throw validationError("The amount is more than what is left to pay.", "amount");
     }
-    return insertLedgerTransaction(
+    const transactionId = insertLedgerTransaction(
       tx,
       {
         type: "credit_payment",
@@ -311,6 +364,9 @@ export async function recordCreditPayment(creditId: number, input: MovementInput
       },
       paymentEntries(credit, movement.accountId, movement.amountMinor),
     );
+    syncCreditPaymentEntries(tx, creditId);
+    ensureDebtExtraCategories(tx);
+    return transactionId;
   });
 }
 
@@ -321,7 +377,7 @@ export async function updateCreditPayment(transactionId: number, input: Movement
     const credit = findCredit(tx, row.creditId);
     if (!credit) throw notFoundError("credit");
     const movement = validateMovementEdit(tx, transactionId, input);
-    const room = credit.initialOwedMinor - (paidFor(tx, credit.id) - row.amountMinor);
+    const room = totalToPay(credit, credit.initialOwedMinor) - (paidFor(tx, credit.id) - row.amountMinor);
     if (movement.amountMinor > room) {
       throw validationError("The amount is more than what is left to pay.", "amount");
     }
@@ -338,6 +394,8 @@ export async function updateCreditPayment(transactionId: number, input: Movement
       },
       paymentEntries(credit, movement.accountId, movement.amountMinor),
     );
+    syncCreditPaymentEntries(tx, credit.id);
+    ensureDebtExtraCategories(tx);
   });
 }
 
@@ -352,6 +410,7 @@ export async function deleteCreditPayment(transactionId: number): Promise<void> 
       { rows: snapshotTransactions(tx, [transactionId]) },
     );
     deleteLedgerTransaction(tx, transactionId);
+    if (credit) syncCreditPaymentEntries(tx, credit.id);
   });
 }
 

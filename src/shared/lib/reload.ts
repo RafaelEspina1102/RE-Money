@@ -17,6 +17,8 @@ export const RELOAD_SECTIONS = [
   { id: "analysis", label: "Analysis", paths: ["/analysis"] },
   { id: "debts", label: "Debt and credit", paths: ["/debts", "/debt", "/debt-detail", "/credit", "/payment"] },
   { id: "savings", label: "Savings", paths: ["/savings", "/savings-goal", "/savings-detail", "/savings-transfer"] },
+  { id: "upcoming", label: "Upcoming", paths: ["/upcoming"] },
+  { id: "widget", label: "Home-screen widget", description: "Redraws the balance widgets.", paths: ["/widget"] },
   {
     id: "recurrences",
     label: "Recurrences",
@@ -35,7 +37,7 @@ export const RELOAD_SECTIONS = [
     description: "Also removes items older than 2 days.",
     paths: ["/recently-deleted"],
   },
-  { id: "settings", label: "Settings", paths: ["/settings", "/reset", "/exchange-rate", "/about", "/tutorial"] },
+  { id: "settings", label: "Settings", paths: ["/settings", "/reset", "/exchange-rate", "/about", "/tutorial", "/csv-export"] },
 ] as const satisfies readonly { id: string; label: string; description?: string; paths: readonly string[] }[];
 
 export type ReloadSection = (typeof RELOAD_SECTIONS)[number]["id"];

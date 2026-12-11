@@ -1,8 +1,8 @@
 import { db, type DbExecutor, runWrite } from "@/db/client";
 import type { TransactionType } from "@/db/schema";
-import { addMonthsToLocalDate, toLocalDate, todayLocalDate, toPeriod } from "@/shared/lib/dates";
+import { addMonthsToLocalDate, toLocalDate, todayLocalDate, toPeriod, withLocalDate } from "@/shared/lib/dates";
 import { invalidStateError, notFoundError, validationError } from "@/shared/lib/errors";
-import { cleanNote, requirePositiveAmount } from "@/shared/lib/validation";
+import { cleanNote, cleanPlan, type PlanInput, requirePositiveAmount } from "@/shared/lib/validation";
 
 import { findAccount } from "../../accounts/repositories/accountRepository";
 import { findCategory } from "../../categories/repositories/categoryRepository";
@@ -37,6 +37,11 @@ export interface TransactionInput {
   categoryId: number | null;
   occurredAt: number;
   note: string;
+  /**
+   * + screen only: pay a credit-account expense/transfer in installments
+   * (owner decision 2026-12-11). `firstDue` is the first installment's due date.
+   */
+  installments?: (PlanInput & { firstDue: string | null }) | null;
 }
 
 /** Converts a timestamp to the stored date fields. Exported for linked features. */
@@ -141,12 +146,15 @@ export function createCreditForSource(
   transactionId: number,
   command: OrdinaryCommand,
   dueDate: string | null,
+  plan?: PlanInput | null,
 ): number | null {
   const { header, entries } = command;
-  if (header.type === "income") return null;
-  const source = entries.find((entry) => entry.amountMinor < 0);
+  const source = header.type === "income" ? undefined : entries.find((entry) => entry.amountMinor < 0);
   const account = source ? findAccount(ex, source.accountId) : undefined;
-  if (!account || account.kind !== "credit") return null;
+  if (!account || account.kind !== "credit") {
+    if (plan) throw validationError("Installments are only for spending or transferring from a credit account.", "installments");
+    return null;
+  }
   let name: string;
   let icon: string;
   if (header.type === "expense") {
@@ -166,6 +174,7 @@ export function createCreditForSource(
     note: header.note,
     accountId: account.id,
     sourceTransactionId: transactionId,
+    ...cleanPlan(plan, header.amountMinor, dueDate),
   });
 }
 
@@ -178,9 +187,10 @@ export function insertOrdinaryTransaction(
   command: OrdinaryCommand,
   extra: Partial<LedgerHeader> = {},
   dueDate: string | null = defaultCreditDeadline(),
+  plan?: PlanInput | null,
 ): { transactionId: number; creditId: number | null } {
   const transactionId = insertLedgerTransaction(ex, { ...command.header, ...extra }, command.entries);
-  return { transactionId, creditId: createCreditForSource(ex, transactionId, command, dueDate) };
+  return { transactionId, creditId: createCreditForSource(ex, transactionId, command, dueDate, plan) };
 }
 
 const CREDIT_OWNED = "This record belongs to a credit. Open it in Debt → Credit to edit or delete it.";
@@ -188,44 +198,62 @@ const CREDIT_OWNED = "This record belongs to a credit. Open it in Debt → Credi
 export async function createTransaction(input: TransactionInput, idempotencyKey: string): Promise<number> {
   return runWrite((tx) => {
     const command = buildOrdinaryCommand(tx, input);
-    const { transactionId: id } = insertOrdinaryTransaction(tx, command, { idempotencyKey });
+    const plan = input.installments ?? null;
+    const { transactionId: id } = insertOrdinaryTransaction(
+      tx,
+      command,
+      { idempotencyKey },
+      plan ? plan.firstDue : defaultCreditDeadline(),
+      plan,
+    );
     // Remember the account (transfer: the From account) for the next + entry. Not the category.
     writeSetting(tx, "last_account_id", String(input.accountId));
     return id;
   });
 }
 
-export async function updateTransaction(id: number, input: TransactionInput): Promise<void> {
-  return runWrite((tx) => {
-    const existing = findTransaction(tx, id);
-    if (!existing) throw notFoundError("transaction");
-    if (!isOrdinaryType(existing.type)) {
-      throw invalidStateError("This record belongs to a debt, credit or savings goal. Edit it there.");
-    }
-    if (existing.type !== input.type) {
-      throw invalidStateError("The type of a transaction can't change. Delete it and create a new one.");
-    }
-    if (findCreditBySource(tx, id)) throw invalidStateError(CREDIT_OWNED);
-    const accountIds = findEntries(tx, [id]).map((entry) => entry.accountId);
-    const command = buildOrdinaryCommand(tx, input, { categoryId: existing.categoryId, accountIds });
-    replaceLedgerTransaction(tx, id, command.header, command.entries);
-    // Moved onto a credit account: it now needs its credit.
-    createCreditForSource(tx, id, command, defaultCreditDeadline());
-  });
+/**
+ * A record Records may change: an income, expense or transfer that doesn't belong to a debt,
+ * credit or savings goal, and isn't a card purchase owned by its credit.
+ */
+function requireOwnRecord(ex: DbExecutor, id: number, action: "edit" | "delete") {
+  const existing = findTransaction(ex, id);
+  if (!existing) throw notFoundError("transaction");
+  if (!isOrdinaryType(existing.type)) {
+    throw invalidStateError(
+      action === "edit"
+        ? "This record belongs to a debt, credit or savings goal. Edit it there."
+        : "This record belongs to a debt, credit or savings goal. Delete it from there.",
+    );
+  }
+  if (findCreditBySource(ex, id)) throw invalidStateError(CREDIT_OWNED);
+  return { ...existing, type: existing.type };
 }
+
+/** Replaces one record inside the caller's transaction. Shared by the edit form and bulk changes. */
+export function applyTransactionUpdate(tx: DbExecutor, id: number, input: TransactionInput): void {
+  const existing = requireOwnRecord(tx, id, "edit");
+  if (existing.type !== input.type) {
+    throw invalidStateError("The type of a transaction can't change. Delete it and create a new one.");
+  }
+  const accountIds = findEntries(tx, [id]).map((entry) => entry.accountId);
+  const command = buildOrdinaryCommand(tx, input, { categoryId: existing.categoryId, accountIds });
+  replaceLedgerTransaction(tx, id, command.header, command.entries);
+  // Moved onto a credit account: it now needs its credit.
+  createCreditForSource(tx, id, command, defaultCreditDeadline());
+}
+
+export async function updateTransaction(id: number, input: TransactionInput): Promise<void> {
+  return runWrite((tx) => applyTransactionUpdate(tx, id, input));
+}
+
+const kindLabelOf = (type: OrdinaryType) => (type === "income" ? "Income" : type === "expense" ? "Expense" : "Transfer");
 
 export async function deleteTransaction(id: number): Promise<void> {
   return runWrite((tx) => {
-    const existing = findTransaction(tx, id);
-    if (!existing) throw notFoundError("transaction");
-    if (!isOrdinaryType(existing.type)) {
-      throw invalidStateError(
-        "This record belongs to a debt, credit or savings goal. Delete it from there.",
-      );
-    }
-    if (findCreditBySource(tx, id)) throw invalidStateError(CREDIT_OWNED);
+    const existing = requireOwnRecord(tx, id, "delete");
     const category = existing.categoryId !== null ? findCategory(tx, existing.categoryId) : undefined;
-    const kindLabel = existing.type === "income" ? "Income" : existing.type === "expense" ? "Expense" : "Transfer";
+    const kindLabel = kindLabelOf(existing.type);
     captureToTrash(
       tx,
       {
@@ -240,6 +268,77 @@ export async function deleteTransaction(id: number): Promise<void> {
   });
 }
 
+function uniqueIds(ids: number[]): number[] {
+  const unique = [...new Set(ids)].filter((id) => Number.isSafeInteger(id));
+  if (unique.length === 0) throw validationError("Select at least one record.");
+  return unique;
+}
+
+/**
+ * Records → select → Delete (owner request 2026-12-11). All or nothing, and one bin entry
+ * ("N records"), so one Undo brings them all back. Returns how many were deleted.
+ */
+export async function bulkDeleteTransactions(ids: number[]): Promise<number> {
+  const unique = uniqueIds(ids);
+  if (unique.length === 1) {
+    await deleteTransaction(unique[0]);
+    return 1;
+  }
+  return runWrite((tx) => {
+    const dates = unique.map((id) => requireOwnRecord(tx, id, "delete").localDate).sort();
+    const first = dates[0];
+    const last = dates[dates.length - 1];
+    captureToTrash(
+      tx,
+      {
+        kind: "transaction",
+        title: `${unique.length} records`,
+        subtitle: first === last ? first : `${first} – ${last}`,
+        amountMinor: null,
+      },
+      { rows: snapshotTransactions(tx, unique) },
+    );
+    for (const id of unique) deleteLedgerTransaction(tx, id);
+    return unique.length;
+  });
+}
+
+/** One change applied to every selected record. */
+export type BulkChange = { categoryId: number } | { accountId: number } | { localDate: string };
+
+/**
+ * Records → select → Category / Account / Date (owner request 2026-12-11). Each record goes
+ * through the same checks as the edit form (`applyTransactionUpdate`), all in one transaction:
+ * if one fails, nothing changes. Not undoable, like single edits. Returns how many changed.
+ */
+export async function bulkUpdateTransactions(ids: number[], change: BulkChange): Promise<number> {
+  const unique = uniqueIds(ids);
+  if ("localDate" in change && !/^\d{4}-\d{2}-\d{2}$/.test(change.localDate)) {
+    throw validationError("Choose a date.", "date");
+  }
+  return runWrite((tx) => {
+    const records = unique.map((id) => {
+      requireOwnRecord(tx, id, "edit");
+      return { id, values: readTransactionValues(tx, id) };
+    });
+    const types = new Set(records.map((record) => record.values.type));
+    if ("categoryId" in change && (types.has("transfer") || types.size > 1)) {
+      throw validationError("Choose only expenses or only incomes to change their category.", "category");
+    }
+    if ("accountId" in change && types.has("transfer")) {
+      throw validationError("Transfers have two accounts; change them one at a time.", "account");
+    }
+    for (const { id, values } of records) {
+      const input: TransactionInput = { ...values };
+      if ("categoryId" in change) input.categoryId = change.categoryId;
+      else if ("accountId" in change) input.accountId = change.accountId;
+      else input.occurredAt = withLocalDate(values.occurredAt, change.localDate);
+      applyTransactionUpdate(tx, id, input);
+    }
+    return records.length;
+  });
+}
+
 export interface TransactionFormValues {
   type: OrdinaryType;
   amountMinor: number;
@@ -251,12 +350,17 @@ export interface TransactionFormValues {
 }
 
 export function getTransactionFormValues(id: number): TransactionFormValues {
-  const row = findTransaction(db, id);
+  return readTransactionValues(db, id);
+}
+
+/** A record's form values, read through `ex` (bulk changes read them inside their transaction). */
+function readTransactionValues(ex: DbExecutor, id: number): TransactionFormValues {
+  const row = findTransaction(ex, id);
   if (!row) throw notFoundError("transaction");
-  if (!isOrdinaryType(row.type) || findCreditBySource(db, id)) {
+  if (!isOrdinaryType(row.type) || findCreditBySource(ex, id)) {
     throw invalidStateError("This record is managed by its debt, credit or savings goal.");
   }
-  const entries = findEntries(db, [id]);
+  const entries = findEntries(ex, [id]);
   const negative = entries.find((entry) => entry.amountMinor < 0);
   const positive = entries.find((entry) => entry.amountMinor > 0);
   return {

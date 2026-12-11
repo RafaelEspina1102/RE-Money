@@ -7,7 +7,7 @@ import { largestRemainderPercents } from "@/shared/lib/money";
 import { findCategory } from "../../categories/repositories/categoryRepository";
 import { categoryTotals, monthlyTotals, typeTotals } from "../repositories/analysisRepository";
 
-export type AnalysisMode = "expense" | "income" | "cashflow";
+export type AnalysisMode = "expense" | "income" | "cashflow" | "compare";
 
 export interface BreakdownSlice {
   categoryId: number;
@@ -157,5 +157,66 @@ export function getCategoryOverview(categoryId: number, endPeriod: string, month
     trend,
     totalMinor,
     averageMinor: Math.round(totalMinor / months),
+  };
+}
+
+export interface ComparisonRow {
+  categoryId: number;
+  name: string;
+  icon: string;
+  color: string;
+  currentMinor: number;
+  otherMinor: number;
+  /** current − other. */
+  diffMinor: number;
+}
+
+export interface MonthComparison {
+  period: string;
+  otherPeriod: string;
+  income: { currentMinor: number; otherMinor: number };
+  expense: { currentMinor: number; otherMinor: number };
+  /** Top-level categories of `kind` used in either month, biggest change first. */
+  rows: ComparisonRow[];
+}
+
+/**
+ * Month-to-month comparison (owner request 2026-12-11): totals and each top-level
+ * category of `period` against `otherPeriod`. Same rules as the other views
+ * (extras/interest included, hidden categories and hidden records left out).
+ */
+export function getMonthComparison(period: string, otherPeriod: string, kind: CategoryKind): MonthComparison {
+  const totals = (p: string) => {
+    const row = monthlyTotals(db, p, p)[0];
+    return { income: Number(row?.income ?? 0), expense: Number(row?.expense ?? 0) };
+  };
+  const current = totals(period);
+  const other = totals(otherPeriod);
+  const rows = new Map<number, ComparisonRow>();
+  const add = (p: string, field: "currentMinor" | "otherMinor") => {
+    for (const row of categoryTotals(db, kind, p)) {
+      const entry = rows.get(row.rootId) ?? {
+        categoryId: row.rootId,
+        name: row.rootName,
+        icon: row.rootIcon,
+        color: row.rootColor,
+        currentMinor: 0,
+        otherMinor: 0,
+        diffMinor: 0,
+      };
+      entry[field] = Number(row.total);
+      rows.set(row.rootId, entry);
+    }
+  };
+  add(period, "currentMinor");
+  add(otherPeriod, "otherMinor");
+  const list = [...rows.values()].map((row) => ({ ...row, diffMinor: row.currentMinor - row.otherMinor }));
+  list.sort((a, b) => Math.abs(b.diffMinor) - Math.abs(a.diffMinor) || b.currentMinor - a.currentMinor);
+  return {
+    period,
+    otherPeriod,
+    income: { currentMinor: current.income, otherMinor: other.income },
+    expense: { currentMinor: current.expense, otherMinor: other.expense },
+    rows: list,
   };
 }

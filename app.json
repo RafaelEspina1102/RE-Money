@@ -47,6 +47,25 @@
           "icon": "./assets/images/android-icon-monochrome.png",
           "color": "#1E6FD9"
         }
+      ],
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "Balance",
+              "label": "Balance",
+              "description": "Your Total balance or chosen accounts, with a + Expense button",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "widgetFeatures": "reconfigurable",
+              "updatePeriodMillis": 3600000
+            }
+          ]
+        }
       ]
     ],
     "experiments": {

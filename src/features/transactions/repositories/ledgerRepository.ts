@@ -116,6 +116,13 @@ export function replaceLedgerTransaction(
   insertEntries(ex, id, entries, now);
 }
 
+/** Replaces only the entry set (the header stays), e.g. to re-split a card payment. */
+export function replaceLedgerEntries(ex: DbExecutor, id: number, entries: LedgerEntry[]): void {
+  const now = Date.now();
+  ex.delete(transactionEntries).where(eq(transactionEntries.transactionId, id)).run();
+  insertEntries(ex, id, entries, now);
+}
+
 export function deleteLedgerTransaction(ex: DbExecutor, id: number): void {
   ex.delete(transactions).where(eq(transactions.id, id)).run();
 }
@@ -205,57 +212,82 @@ export const DEBT_EXTRA_CATEGORY_SETTING = {
   income: "debt_extra_income_category",
 } as const;
 
+/** SQL: the automatic extra category for one side ('expense' or 'income'). */
+const extraCategorySql = (kind: "expense" | "income") =>
+  sql.raw(
+    `(SELECT CAST(s.value AS INTEGER) FROM app_settings s WHERE s.key = '${DEBT_EXTRA_CATEGORY_SETTING[kind]}')`,
+  );
+
 /**
- * Debt extras (owner decision 2026-12-03): money paid beyond what was borrowed is an
- * expense, money received beyond what was lent is income. Derived, never stored: a
- * debt's payments are taken oldest first, and whatever goes past the principal is the
- * extra of the payment that went past it. One row per payment that has an extra.
+ * Extras: the part of a debt or credit payment that counts as expense/income. Derived,
+ * never stored. Payments are taken oldest first (`occurred_at`, then `id`); with
+ * T = total to pay (the amount when there is no installment plan) and P = the amount,
+ * everything paid up to c contains `floor(min(c, T) × (T − P) / T) + max(c − T, 0)`
+ * of extra, and each payment's extra is the growth of that over the payment.
+ *
+ * - No plan (T = P): the extra is what goes past the amount (debt rule, owner decision 2026-12-03).
+ * - Installment plan with interest (owner decision 2026-12-11): the interest T − P is spread
+ *   evenly over the payments, so each installment carries its share.
+ *
+ * Debt repaid/credit paid → expense, debt collected → income. Must match `interestShare`
+ * in `src/shared/lib/installments.ts`. One row per payment that has an extra.
  */
-export const debtExtrasSql: SQL = sql`
+export const extrasSql: SQL = sql`
   SELECT id, type, extra_minor, local_date, period, category_id FROM (
-    SELECT p.id AS id,
-      CASE p.type WHEN 'debt_repay' THEN 'expense' ELSE 'income' END AS type,
-      p.local_date AS local_date, p.period AS period,
-      (SELECT CAST(s.value AS INTEGER) FROM app_settings s WHERE s.key =
-        CASE p.type WHEN 'debt_repay' THEN ${sql.raw(`'${DEBT_EXTRA_CATEGORY_SETTING.expense}'`)}
-        ELSE ${sql.raw(`'${DEBT_EXTRA_CATEGORY_SETTING.income}'`)} END) AS category_id,
-      MIN(p.amount_minor, SUM(p.amount_minor) OVER (
-        PARTITION BY p.debt_id ORDER BY p.occurred_at, p.id ROWS UNBOUNDED PRECEDING
-      ) - d.principal_minor) AS extra_minor
-    FROM transactions p JOIN debts d ON d.id = p.debt_id
-    WHERE p.type IN ('debt_repay', 'debt_collect')
+    SELECT id, type, local_date, period, category_id,
+      (MIN(cum, total) * (total - principal)) / total + MAX(cum - total, 0)
+        - ((MIN(cum - amount, total) * (total - principal)) / total + MAX(cum - amount - total, 0)) AS extra_minor
+    FROM (
+      SELECT p.id AS id, CASE p.type WHEN 'debt_repay' THEN 'expense' ELSE 'income' END AS type,
+        p.local_date AS local_date, p.period AS period,
+        CASE p.type WHEN 'debt_repay' THEN ${extraCategorySql("expense")} ELSE ${extraCategorySql("income")} END AS category_id,
+        p.amount_minor AS amount,
+        SUM(p.amount_minor) OVER (PARTITION BY p.debt_id ORDER BY p.occurred_at, p.id ROWS UNBOUNDED PRECEDING) AS cum,
+        d.principal_minor AS principal,
+        MAX(COALESCE(d.total_minor, d.principal_minor), d.principal_minor) AS total
+      FROM transactions p JOIN debts d ON d.id = p.debt_id
+      WHERE p.type IN ('debt_repay', 'debt_collect')
+      UNION ALL
+      SELECT p.id, 'expense', p.local_date, p.period, ${extraCategorySql("expense")},
+        p.amount_minor,
+        SUM(p.amount_minor) OVER (PARTITION BY p.credit_id ORDER BY p.occurred_at, p.id ROWS UNBOUNDED PRECEDING),
+        c.initial_owed_minor,
+        MAX(COALESCE(c.total_minor, c.initial_owed_minor), c.initial_owed_minor)
+      FROM transactions p JOIN credits c ON c.id = p.credit_id
+      WHERE p.type = 'credit_payment'
+    )
   ) WHERE extra_minor > 0`;
 
 /**
  * Use as `FROM ${ledgerPartsSql} t` instead of `transactions t` in every income/expense,
- * budget or cash-flow report. Same rows, except a debt payment with an extra is split
- * into its debt part (left out when 0) and an `expense`/`income` part with a category.
- * The parts add up to the payment, and both keep its `id`.
+ * budget or cash-flow report. Same rows, except a debt or credit payment with an extra is
+ * split into its payment part (left out when 0) and an `expense`/`income` part with a
+ * category. The parts add up to the payment, and both keep its `id`.
  */
 export const ledgerPartsSql: SQL = sql`(
   SELECT m.id AS id, m.type AS type, m.amount_minor - COALESCE(x.extra_minor, 0) AS amount_minor,
     m.local_date AS local_date, m.period AS period, m.category_id AS category_id
-  FROM transactions m LEFT JOIN (${debtExtrasSql}) x ON x.id = m.id
+  FROM transactions m LEFT JOIN (${extrasSql}) x ON x.id = m.id
   WHERE m.amount_minor > COALESCE(x.extra_minor, 0)
   UNION ALL
-  SELECT x.id, x.type, x.extra_minor, x.local_date, x.period, x.category_id FROM (${debtExtrasSql}) x
+  SELECT x.id, x.type, x.extra_minor, x.local_date, x.period, x.category_id FROM (${extrasSql}) x
 )`;
 
-/** SQL: the category of a transaction, or of its debt extra. */
+/** SQL: the category of a transaction, or of its extra. */
 export function categoryOrExtraSql(txId: SQL | AnyColumn, categoryId: SQL | AnyColumn): SQL {
-  return sql`COALESCE(${categoryId}, (SELECT x.category_id FROM (${debtExtrasSql}) x WHERE x.id = ${txId}))`;
+  return sql`COALESCE(${categoryId}, (SELECT x.category_id FROM (${extrasSql}) x WHERE x.id = ${txId}))`;
 }
 
-export interface DebtExtra {
+export interface Extra {
   type: "income" | "expense";
   extraMinor: number;
   categoryId: number | null;
 }
 
-/** Payments that include an extra, by transaction ID. */
-export function listDebtExtras(ex: DbExecutor): Map<number, DebtExtra> {
-  const rows = ex.all<{ id: number; type: DebtExtra["type"]; extra: number; categoryId: number | null }>(
-    sql`SELECT x.id AS id, x.type AS type, x.extra_minor AS extra, x.category_id AS categoryId FROM (${debtExtrasSql}) x`,
+/** Debt and credit payments that include an extra (or interest), by transaction ID. */
+export function listExtras(ex: DbExecutor): Map<number, Extra> {
+  const rows = ex.all<{ id: number; type: Extra["type"]; extra: number; categoryId: number | null }>(
+    sql`SELECT x.id AS id, x.type AS type, x.extra_minor AS extra, x.category_id AS categoryId FROM (${extrasSql}) x`,
   );
   return new Map(
     rows.map((row) => [

@@ -24,14 +24,28 @@ export interface UpdateEntry {
 
 export const UPDATE_HISTORY: UpdateEntry[] = [
   {
-    version: "1.6.1",
+    version: "1.7.0",
     build: 10,
     date: null,
     changes: [
+      { type: "new", text: "Installment plans: pay a card purchase or a debt in monthly installments. Turn on Pay in installments on the + screen (when paying with a credit account), in Add/Edit credit or in Add/Edit debt, then enter the number of months, the first due date and, if there is interest, the total to pay." },
+      { type: "new", text: "Each installment has its own due date and reminder. Pay and Collect are filled in with what is due, and the credit or debt shows its schedule." },
+      { type: "new", text: "Interest (the total to pay minus the price) counts as an expense, a share with each payment, in the month you pay it. A card purchase still counts as an expense for its full price on the day you buy it." },
+      { type: "new", text: "Upcoming (☰ menu, or All upcoming in Notifications): everything due in the next 7, 30 or 90 days, with your expected Total balance after each one and the lowest it gets." },
+      { type: "new", text: "Analysis → Compare months: this month next to the previous month or the same month last year, for income, expense, net and each category, with the biggest changes first." },
+      { type: "new", text: "Settings → Backup and restore → Export records (CSV): a spreadsheet of your records for a month, a year, all time or chosen dates, to open in Excel or Google Sheets." },
+      { type: "new", text: "Backup reminder: the bell reminds you to export a backup 30 days after the last one. Change or turn it off in Settings → Reminders. Backup and restore shows when you last made one." },
+      { type: "new", text: "Home-screen widget: add RE-Money's Balance widget to your home screen (Settings → Home-screen widget, or from the home screen's widget list). Choose whether it shows your Total balance or one or more accounts; each widget can show something different." },
+      { type: "new", text: "The widget's + Expense button opens the + screen ready for an expense, on the widget's account when it shows only one. Tap anywhere else to open the app." },
+      { type: "new", text: "To change what a widget shows, touch and hold it and tap the pencil, or use Change in Settings → Home-screen widget. It updates by itself when you change something in the app." },
+      { type: "new", text: "Widget: Hide amounts shows •••••• instead of your balances. Tap Show on the widget to see them for 10 seconds." },
+      { type: "new", text: "Records: tap 🔍 next to the filter to search all months by note, category, account, debt or savings goal, amount or date. The header shows how many records match and their Expense and Income." },
+      { type: "new", text: "Records: touch and hold a record to select several (or Select all), then Delete them or change their Category, Account or Date at once. A bulk delete comes back with one Undo. Debt, credit and savings records are still changed from where they belong." },
+      { type: "new", text: "Accounts: a Net worth card at the top shows what you have minus what you owe. Show breakdown lists your accounts, savings goals, money owed to you, debts to pay and credit to pay." },
       { type: "new", text: "Secured credit cards: turn on Secured card when adding a credit account (or later in its edit form), then enter the security deposit, the account you paid it from, and the credit limit the bank gave you. The deposit leaves that account and is kept in Debt as money the bank owes you, not as an expense. Record the refund there with Collect." },
       { type: "new", text: "Accounts: a secured card shows the deposit the bank still holds." },
-      { type: "new", text: "Debt: filter the list by All, Borrowed or Lent." },
-      { type: "improved", text: "Debt: settled debts (paid back or collected in full) move to a Settled section below, closed by default. Tap it to show or hide them." },
+      { type: "new", text: "Debt: filter the list by All, Borrowed, Lent or Completed (paid back or collected in full)." },
+      { type: "improved", text: "Debt: completed debts move to a Completed section below the others, closed by default. Tap it to show or hide them." },
     ],
   },
   {

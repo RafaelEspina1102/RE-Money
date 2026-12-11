@@ -35,8 +35,8 @@ liability. Keep the RE-Money names in code and UI.
 | Outstanding | `max(principal − Σ payments, 0)`, derived; extra = `max(Σ payments − principal, 0)`. Progress bar = paid / principal. "Settled" when 0. | Yes. |
 | Deadline | Called **Deadline** in the forms (was "expiration"). Row shows "Deadline <date>", or "Past deadline since <date>" when past and not settled. | Yes (renamed). |
 | Header | Totals to pay (borrowed outstanding) and to receive (lent outstanding). | Yes. |
-| Filter | **All / Borrowed / Lent** under Add debt (owner request 2026-12-11). Filters the open, Settled and Archived lists; the header totals stay for both directions. Not saved between visits. | No (MoneyWallet has no filter). |
-| Settled section | Active debts with nothing left go into a collapsible **Settled (n)** section below the open ones, closed by default (owner request 2026-12-11). They keep Collect extra / Pay extra. | No (MoneyWallet keeps them in the list). |
+| Filter | **All / Borrowed / Lent / Completed** under Add debt (owner request 2026-12-11). Borrowed/Lent filter the open, Completed and Archived lists. **Completed** lists only settled debts (both directions, open list, no collapsible section; Archived shows only settled ones). Header totals stay for both directions. Not saved between visits. | No (MoneyWallet has no filter). |
+| Completed section | Active settled debts go into a collapsible **Completed (n)** section below the open ones, closed by default (owner request 2026-12-11). They keep Collect extra / Pay extra. | No (MoneyWallet keeps them in the list). |
 | Order | Open debts first; then the **nearest deadline** (overdue first, no deadline last); then the **lowest amount left**; then name. Settled at the bottom. Credits use the same order. | Owner decision 2026-11-16. |
 | Archive | Hides from the active list into an "Archived" section; history stays. | Yes. |
 | Delete | From the debt detail only; deletes the debt and every linked transaction atomically, restoring account balances. Records cannot delete them. | Yes, owner-only. |
@@ -48,7 +48,7 @@ Paying more than was borrowed makes the extra an **expense**; receiving more tha
 
 | Rule | Behaviour |
 |---|---|
-| Storage | None. The payment stays one `debt_repay`/`debt_collect` row with its full amount and one entry. The split is derived by `debtExtrasSql` / `ledgerPartsSql` in `ledgerRepository.ts`. |
+| Storage | None. The payment stays one `debt_repay`/`debt_collect` row with its full amount and one entry. The split is derived by `extrasSql` / `ledgerPartsSql` in `ledgerRepository.ts` (`listExtras` for JS). The same SQL derives installment interest, see [Installment plans](#installment-plans-owner-request-2026-12-11). |
 | Which payment | A debt's payments are taken oldest first (`occurred_at`, then `id`). What goes past the principal is the extra of the payment that went past it, in that payment's month. Editing the debt's amount or an older payment can therefore change past months. |
 | Category | Automatic: "Debt interest" (expense) and "Lending interest" (income), created when first needed, or an active category with that name is reused. Found again by the ID in `app_settings` (`debt_extra_expense_category`, `debt_extra_income_category`), so they can be renamed or restyled. If archived, extras keep using them. |
 | Records | Two rows with the same transaction ID: the debt part and the extra (`part: "extra"`, "<account> · Extra on <debt>"). A payment that is all extra shows only the extra. Both are linked to the debt and managed there. A category filter matches only the extra. |
@@ -60,7 +60,8 @@ Paying more than was borrowed makes the extra an **expense**; receiving more tha
 Not in MoneyWallet. A credit has name, amount owed, optional due date, note. Creating it moves no cash.
 **Pay** uses the same payment card → `credit_payment` (−A). Outstanding = owed − Σ payments; same
 progress bar, deadline, order, archive, detail and delete-with-history rules as debts. Unlike debts,
-credit payments still **cannot exceed** what's left (overpaying was only requested for debts).
+credit payments still **cannot exceed** what's left: the total to pay minus what was paid (overpaying was
+only requested for debts).
 
 ## Credit accounts (owner rule 2026-11-19)
 
@@ -75,7 +76,7 @@ Total balance (Records summary, Accounts/Categories header).
 | Expense from it (+ screen, recurrence, or Debt → Credit → Expense) | Ordinary `expense` transaction (counts as an expense, in budgets and Analysis) **plus** a credit: name = category name, icon = category icon, amount = expense, `account_id` = credit account, `source_transaction_id` = the expense. |
 | Transfer from it (+ screen, recurrence, or Debt → Credit → Transfer) | Ordinary `transfer` (credit −A, regular +A) plus a credit named **"Transfer to <account>"**. |
 | Deadline | One month after today (+ screen / Add credit; Add credit lets the user change or clear it). Recurrence occurrences: one month after the occurrence. Clamped to month end. |
-| Payment | `credit_payment` with **two entries**: −A on the paying regular account, +A on the credit account (replenishes it). Hand-entered credits keep one entry. Still capped at what's left. |
+| Payment | `credit_payment` with **two entries**: −A on the paying regular account, +A on the credit account (replenishes it). With an installment plan that has interest, the card gets +(A − interest share) instead, so over the whole plan it gets back exactly the price. Hand-entered credits keep one entry. Still capped at what's left. |
 | Records | The source expense/transfer is shown normally but is *linked* to its credit: edit/delete it via the credit. Editing the credit's amount updates the source amount; deleting the credit deletes the source and payments (undoable). |
 | Cash flow | A transaction whose entries are all on credit accounts (a credit-card expense) is left out of Cash Flow; the payment is the cash outflow. |
 | Reset records | Regular accounts go to 0; credit accounts keep their limit (fully available again). |
@@ -95,6 +96,25 @@ account is created or later in its edit form. The credit limit is still the acco
 | Delete card | An unused card (no entries/recurrences) is deleted **with** its deposit and the deposit's records (one Undo restores both). If a refund was already collected, the card is archived instead. Archiving the card leaves the deposit in Debts. |
 | Diagnostics | A debt with `secured_account_id` must be `lent` and point to a credit account. |
 
+## Installment plans (owner request 2026-12-11)
+
+Not in MoneyWallet. A **card purchase** (a credit on a credit account) or a **debt** can be split into monthly
+installments. Owner decisions: card purchases and borrowed debts; I also allowed it for **lending** (same code;
+the installments are received and interest is income). Hand-entered credits can have a plan too.
+
+| Rule | Behaviour |
+|---|---|
+| Where | Switch **Pay in installments** (lending: **Received in installments**) on the + screen (new expense or transfer from a credit account, not in recurrences), Debt → Credit → Add/Edit credit, and Add/Edit debt. Fields: **Number of months** (2–120), **First installment due**, **Total to pay** (optional). |
+| Storage | `installment_count` and `total_minor` on `debts` and `credits` (migration `0008_installments`). `null` count = no plan. `total_minor` is stored only when it is above the amount (empty = 0%). With a plan, `due_date` is the **first** installment's date. No CHECK constraints (SQLite can't add them with `ALTER`); `cleanPlan` in `validation.ts` and a diagnostic check them. |
+| Schedule | `installmentSchedule` in `src/shared/lib/installments.ts`: `floor(total / count)` each, the leftover added to the first one. Due dates are `firstDue + i months`, each counted from the first date so a 31st clamps month by month. Derived, never stored. |
+| Progress | Payments fill the installments in order: installment *i* is paid when the total paid reaches its running total. The next installment's date is the view's `dueDate`, so sorting, the red/shaking row and reminders follow each installment. The row shows "Installment 4 of 12 · ₱1,050 due 11 Apr". Pay / Collect is pre-filled with what is still due on that installment (any amount is still allowed). The detail card lists the schedule (Paid / Partly paid / Overdue / Next). |
+| What is owed | Total to pay `T` (= amount when there is no interest). Outstanding = `T − paid`; settled when paid ≥ `T`. Debts may still be overpaid beyond `T` (that part is an extra, as before); card credits are capped at `T`. |
+| Purchase | A card purchase still counts as an expense **for its full price on the purchase day** (owner decision). The plan only changes how the credit is paid back. |
+| Interest | `T − amount`, counted as an **expense** (lending: income), **spread over the payments** in proportion: with `f(c) = floor(min(c, T) × (T − P) / T) + max(c − T, 0)`, a payment's share is `f(paid after) − f(paid before)` (oldest payment first). With no plan `T = P` and this is exactly the extras rule above, so older debts are unchanged. The same formula runs in SQL (`extrasSql`) and JS (`interestShare`). |
+| Category | Card and debt interest use the automatic **"Debt interest"** category; lending interest uses **"Lending interest"** (see Extras). Records shows it as its own row, "<account> · Interest on <name>". |
+| Card entries | Shares depend on the order of payments, so `syncCreditPaymentEntries` (`src/features/credits/services/creditEntrySync.ts`) re-splits a credit's payment entries after every payment add/edit/delete and plan change; bin restore re-syncs every credit. |
+| Diagnostics | Plan: count 2–120, a due date, total ≥ amount, total only with a plan. Card payments of a credit with interest get a bounded check: card entry between 0 and A. |
+
 Add credit (Debt → Credit) no longer creates hand-entered credits; existing ones still work and can be edited.
 `credits.source_transaction_id` has no foreign key (credits ↔ transactions would reference each other);
 `src/db/diagnostics.ts` checks it, the two-entry payments and the allowed uses.
@@ -103,3 +123,5 @@ Add credit (Debt → Credit) no longer creates hand-entered credits; existing on
 
 `src/features/debts/**`, `src/features/credits/**`; screen `src/app/(drawer)/debts.tsx` (Debt | Credit tabs);
 modals in `src/app/(modals)/`: `debt.tsx`, `credit.tsx`, `payment.tsx`, `debt-detail.tsx` (both kinds).
+Installments: `src/shared/lib/installments.ts`, `src/shared/components/{InstallmentFields,InstallmentSchedule}.tsx`,
+`src/features/credits/services/creditEntrySync.ts`.

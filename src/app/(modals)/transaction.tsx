@@ -8,8 +8,10 @@ import { EmptyState } from "@/shared/components/controls";
 import { Screen } from "@/shared/components/Screen";
 
 export default function TransactionRoute() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  // `accountId`: the home-screen widget's + Expense (remoney://transaction?accountId=N).
+  const { id, accountId } = useLocalSearchParams<{ id?: string; accountId?: string }>();
   const transactionId = id ? Number(id) : null;
+  const preferredAccountId = accountId && Number.isSafeInteger(Number(accountId)) ? Number(accountId) : null;
   const values = useTransactionFormValues(transactionId);
   const accounts = useAccountOptions();
   const income = useCategoryOptions("income");
@@ -29,6 +31,7 @@ export default function TransactionRoute() {
       accounts={accounts.data ?? []}
       incomeCategories={income.data ?? []}
       expenseCategories={expense.data ?? []}
+      preferredAccountId={preferredAccountId}
     />
   );
 }

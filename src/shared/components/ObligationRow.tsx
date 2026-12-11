@@ -53,6 +53,7 @@ export function ObligationRow({
   overdue,
   overpaidMinor = 0,
   remindDays = null,
+  installment = null,
   watch = false,
   tone,
   actionLabel,
@@ -71,6 +72,8 @@ export function ObligationRow({
   overpaidMinor?: number;
   /** Reminder days for this kind (Settings → Reminders); null = off (then only overdue gets attention). */
   remindDays?: number | null;
+  /** Installment plan: `dueDate` is then the next installment's date. */
+  installment?: { count: number; paidCount: number; next: { dueMinor: number } | null } | null;
   /** Highlight it when the deadline is near or past (false for archived ones). */
   watch?: boolean;
   tone: "income" | "expense";
@@ -133,11 +136,18 @@ export function ObligationRow({
           {overpaidMinor > 0 ? (
             <Text style={{ color: colors.textMuted, fontSize: font.small }}>
               {tone === "expense" ? "Paid " : "Received "}
-              <MoneyText minor={overpaidMinor} style={{ fontSize: font.small, fontWeight: "700" }} /> more than the amount{" "}
+              <MoneyText minor={overpaidMinor} style={{ fontSize: font.small, fontWeight: "700" }} /> more than the{" "}
+              {installment ? "total" : "amount"}{" "}
               {tone === "expense" ? "(expense)" : "(income)"}
             </Text>
           ) : null}
-          {dueDate ? (
+          {installment && installment.next && dueDate && !settled ? (
+            <Text style={{ color: overdue ? colors.expense : colors.textMuted, fontSize: font.small }}>
+              Installment {installment.paidCount + 1} of {installment.count} ·{" "}
+              <MoneyText minor={installment.next.dueMinor} style={{ fontSize: font.small }} />{" "}
+              {overdue ? "past due since" : "due"} {formatLocalDate(dueDate, currency.locale)}
+            </Text>
+          ) : dueDate ? (
             <Text style={{ color: overdue ? colors.expense : colors.textMuted, fontSize: font.small }}>
               {overdue ? "Past deadline since " : "Deadline "}
               {formatLocalDate(dueDate, currency.locale)}

@@ -3,9 +3,15 @@ import { Linking, Pressable, StyleSheet, Switch, Text, View } from "react-native
 
 import { useSettings } from "@/providers/SettingsProvider";
 import { Button, Card, ErrorText, Muted, SwitchRow } from "@/shared/components/controls";
+import { SelectField } from "@/shared/components/Pickers";
 import { font, radius, spacing, useAppTheme } from "@/shared/theme/theme";
 
-import { DEFAULT_SETTINGS, MAX_REMINDER_DAYS, type ReminderKind } from "../../settings/services/settingsService";
+import {
+  BACKUP_INTERVALS,
+  DEFAULT_SETTINGS,
+  MAX_REMINDER_DAYS,
+  type ReminderKind,
+} from "../../settings/services/settingsService";
 import { usePhonePermission, useUpdateReminderSettings } from "../hooks/useReminders";
 
 const KINDS: { kind: ReminderKind; label: string; what: string }[] = [
@@ -111,6 +117,15 @@ export function ReminderSettingsCard() {
           onChange={(value) => void save.mutate({ days: { [kind]: value } })}
         />
       ))}
+      <SelectField<number>
+        label="Remind me to back up"
+        value={reminders.backupEvery ?? 0}
+        options={[
+          { value: 0, label: "Off" },
+          ...BACKUP_INTERVALS.map((days) => ({ value: days, label: `Every ${days} days after the last backup` })),
+        ]}
+        onChange={(value) => void save.mutate({ backupEvery: value ? value : null })}
+      />
       <SwitchRow
         label="Phone notifications"
         description="Also notify on the phone at 9:00 AM on the reminder day."

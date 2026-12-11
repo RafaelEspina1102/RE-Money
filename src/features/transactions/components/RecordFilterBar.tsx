@@ -1,4 +1,4 @@
-import { ListFilter, X } from "lucide-react-native";
+import { ListFilter, Search, X } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -45,9 +45,17 @@ const toOptions = (options: CategoryOption[]): SelectOption<FilterKey>[] =>
 
 /**
  * Records tab: filter by any mix of accounts and categories. The header totals
- * follow the filter (see `getPeriodSummary`).
+ * follow the filter (see `getPeriodSummary`). `onSearch` adds the search button.
  */
-export function RecordFilterBar({ value, onChange }: { value: RecordFilter; onChange: (filter: RecordFilter) => void }) {
+export function RecordFilterBar({
+  value,
+  onChange,
+  onSearch,
+}: {
+  value: RecordFilter;
+  onChange: (filter: RecordFilter) => void;
+  onSearch?: () => void;
+}) {
   const { colors } = useAppTheme();
   const [open, setOpen] = useState(false);
   const { data: accounts } = useAccountOptions();
@@ -105,6 +113,17 @@ export function RecordFilterBar({ value, onChange }: { value: RecordFilter; onCh
           style={[styles.clear, { backgroundColor: colors.surfaceAlt }]}
         >
           <X size={16} color={colors.text} />
+        </Pressable>
+      ) : null}
+      {onSearch ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Search all records"
+          hitSlop={8}
+          onPress={onSearch}
+          style={[styles.clear, { backgroundColor: colors.surfaceAlt }]}
+        >
+          <Search size={16} color={colors.text} />
         </Pressable>
       ) : null}
       <MultiSelectSheet<FilterKey>

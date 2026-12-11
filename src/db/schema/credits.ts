@@ -21,6 +21,13 @@ export const credits = sqliteTable(
     dueDate: text("due_date"),
     accountId: integer("account_id").references(() => accounts.id, { onDelete: "restrict" }),
     sourceTransactionId: integer("source_transaction_id"),
+    /**
+     * Installment plan (owner decision 2026-12-11): number of monthly installments, or
+     * null for none. With a plan, `due_date` is the first installment's due date.
+     */
+    installmentCount: integer("installment_count"),
+    /** Plan only: total to pay (≥ the amount; the difference is interest). Null = the amount (0%). */
+    totalMinor: integer("total_minor"),
     note: text("note"),
     archivedAt: integer("archived_at"),
     createdAt: integer("created_at").notNull(),

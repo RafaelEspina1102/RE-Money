@@ -1,9 +1,12 @@
 import {
   ArrowLeftRight,
   Bell,
+  CalendarClock,
+  CalendarRange,
   ChartPie,
   CreditCard,
   Database,
+  FileSpreadsheet,
   Flag,
   HandCoins,
   Handshake,
@@ -160,6 +163,9 @@ export const BASICS: TutorialPage[] = [
         },
       ],
     },
+    points: [
+      "The Accounts tab starts with your Net worth: your accounts and savings, plus money owed to you, minus your debts and credits to pay. Tap Show breakdown to see each part.",
+    ],
   },
   {
     title: "Adding records",
@@ -204,6 +210,9 @@ export const BASICS: TutorialPage[] = [
         },
       ],
     },
+    points: [
+      "You can also add an expense from your phone's home screen: add the RE-Money Balance widget (Settings → Home-screen widget) and tap + Expense. The widget shows your Total balance or the accounts you choose, and can hide the amounts until you tap Show.",
+    ],
   },
   {
     title: "Categories: what it was for",
@@ -224,7 +233,7 @@ export const BASICS: TutorialPage[] = [
       { Icon: Target, name: "Budget", text: "Monthly limits for your spending" },
       { Icon: Wallet, name: "Accounts", text: "Your accounts and their balances" },
       { Icon: Tags, name: "Categories", text: "Your income and expense categories" },
-      { Icon: Menu, name: "☰ menu", text: "Debt, Recurrences, Savings, Recently deleted, Settings" },
+      { Icon: Menu, name: "☰ menu", text: "Debt, Upcoming, Recurrences, Savings, Recently deleted, Settings" },
       { Icon: Bell, name: "Bell", text: "Deadlines that are coming up" },
     ],
   },
@@ -331,7 +340,7 @@ export const TOPICS: TutorialTopic[] = [
                 { kind: "total", metric: "toPay", amount: 0 },
                 { kind: "same", metric: "expense" },
               ],
-              note: "The debt is settled and moves to the Settled section at the bottom of the list. Paying back isn't an expense.",
+              note: "The debt is settled and moves to the Completed section at the bottom of the list. Paying back isn't an expense.",
             },
             {
               id: "more",
@@ -391,6 +400,7 @@ export const TOPICS: TutorialTopic[] = [
           "Debt records in Records are opened and changed from the debt, so the two always match.",
           "Deleting a debt also deletes its records and puts the account balances back. Archiving only hides it from the list.",
           "Add a deadline to be reminded before it's due.",
+          "Paying back monthly? Turn on Pay in installments in the debt form. Each installment gets its own due date and reminder. If the total to pay is more than you borrowed, the difference is counted as Debt interest, a share with each payment.",
         ],
       },
     ],
@@ -398,7 +408,7 @@ export const TOPICS: TutorialTopic[] = [
   {
     id: "credit",
     title: "Credit cards",
-    summary: "Credit accounts, buying with a card, paying the bill",
+    summary: "Credit accounts, buying with a card, installments, paying the bill",
     Icon: CreditCard,
     pages: [
       {
@@ -469,6 +479,43 @@ export const TOPICS: TutorialTopic[] = [
             },
           ],
         },
+      },
+      {
+        title: "Paying in installments",
+        Icon: CalendarRange,
+        text: "When you buy with a card, turn on Pay in installments on the + screen. Enter the number of months and the first due date. If the bank adds interest, enter the Total to pay too.",
+        example: {
+          id: "installments",
+          situation: "You buy a phone for {12000} with a card that has a {20000} limit, in 12 monthly installments.",
+          options: [
+            {
+              id: "zero",
+              label: "0%",
+              effects: [
+                { kind: "balance", account: CARD, before: 20000, after: 8000 },
+                { kind: "record", title: "Shopping", detail: "Card", amount: -12000, tone: "expense" },
+                { kind: "total", metric: "expense", amount: 12000 },
+                { kind: "total", metric: "creditToPay", amount: 12000 },
+                { kind: "value", label: "Each installment", amount: 1000 },
+              ],
+              note: "The phone counts as an expense on the day you buy it. Each month the credit is due again for the next installment, and Pay is filled in with it.",
+            },
+            {
+              id: "interest",
+              label: "Total to pay {12600}",
+              effects: [
+                { kind: "balance", account: CARD, before: 20000, after: 8000 },
+                { kind: "record", title: "Shopping", detail: "Card", amount: -12000, tone: "expense" },
+                { kind: "total", metric: "expense", amount: 12000 },
+                { kind: "total", metric: "creditToPay", amount: 12600 },
+                { kind: "value", label: "Each installment", amount: 1050 },
+                { kind: "value", label: "Interest in each payment", amount: 50, tone: "expense" },
+              ],
+              note: "The {600} extra is interest. It is counted as Debt interest, {50} with each payment, in the month you pay it. The card gets back {12000} in all.",
+            },
+          ],
+        },
+        points: ["You can add or change a plan later: open the credit in ☰ → Debt → Credit and tap Edit."],
       },
       {
         title: "Taking cash from the card",
@@ -657,11 +704,11 @@ export const TOPICS: TutorialTopic[] = [
   {
     id: "analysis",
     title: "Analysis",
-    summary: "Expense, income and cash flow",
+    summary: "Expense, income, cash flow, comparing months",
     Icon: ChartPie,
     pages: [
       {
-        title: "Three ways to look at a month",
+        title: "Ways to look at a month",
         Icon: ChartPie,
         text: "Choose what to see at the top of the Analysis tab. A 6-month trend is shown below it.",
         example: {
@@ -698,7 +745,10 @@ export const TOPICS: TutorialTopic[] = [
             },
           ],
         },
-        points: ["Tap a category to see how it changed over the last 6 months."],
+        points: [
+          "Tap a category to see how it changed over the last 6 months.",
+          "Compare months puts the month next to the previous month or the same month last year. Categories that changed the most come first.",
+        ],
       },
     ],
   },
@@ -755,8 +805,19 @@ export const TOPICS: TutorialTopic[] = [
         text: "The bell at the top right lists debts, credits, savings goals and recurrences whose date is near. A red dot means there is something new.",
         points: [
           "Choose how many days before you want to be reminded in Settings → Reminders. You can also turn off each kind.",
+          "The bell also reminds you to make a backup, 30 days after the last one. Change it in Settings → Reminders → Remind me to back up.",
           "Your phone can also notify you at 9:00 AM on the reminder day. Android asks for your permission first.",
           "Debts and credits that are almost due or overdue turn red in their list.",
+        ],
+      },
+      {
+        title: "What's coming up",
+        Icon: CalendarClock,
+        text: "Open ☰ → Upcoming to see everything due in the next 7, 30 or 90 days: recurrences, debts, credits and installments.",
+        points: [
+          "Each one shows what your Total balance should be after it, so you can see if money will run short. The lowest one is shown at the top.",
+          "Spending with a card doesn't lower it until you pay the card.",
+          "Tap one to open it.",
         ],
       },
     ],
@@ -775,6 +836,8 @@ export const TOPICS: TutorialTopic[] = [
           "With a filter, Expense and Income count only the records shown.",
           "Tap a record to see, edit or delete it. Records of debts, credits and savings are changed from where they belong.",
           "You can add a record with a future date. It shows in its month, but your account balance changes only on that day.",
+          "Tap 🔍 next to the filter to search all months by note, category, account, amount or date.",
+          "Touch and hold a record to select it, then tap others or Select all. You can delete them, or change their category, account or date, all at once. A deleted group comes back with one Undo.",
         ],
       },
       {
@@ -823,7 +886,14 @@ export const TOPICS: TutorialTopic[] = [
         points: [
           "Export one in Settings → Backup and restore, and save the file somewhere else, such as your computer or cloud storage.",
           "To move to a new phone, install the app there and restore the file. Restoring replaces everything in the app.",
+          "If you don't export one for 30 days, the bell reminds you.",
         ],
+      },
+      {
+        title: "Records in a spreadsheet",
+        Icon: FileSpreadsheet,
+        text: "Settings → Backup and restore → Export records (CSV) makes a file you can open in Excel or Google Sheets. Choose a month, a year, all time or your own dates.",
+        points: ["A CSV file is not a backup: it can't be restored into the app."],
       },
       {
         title: "Starting over",

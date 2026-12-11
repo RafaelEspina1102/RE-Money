@@ -54,6 +54,14 @@ export function minorToInput(minor: number, exponent: number): string {
   return `${negative ? "-" : ""}${whole}${fraction ? "." + fraction : ""}`;
 }
 
+/** Minor units as a plain fixed decimal for files, e.g. 12345 -> "123.45", -500 -> "-5.00". No grouping. */
+export function minorToDecimal(minor: number, exponent: number): string {
+  const negative = minor < 0;
+  const digits = String(Math.abs(minor)).padStart(exponent + 1, "0");
+  const whole = exponent === 0 ? digits : digits.slice(0, -exponent);
+  return `${negative ? "-" : ""}${whole}${exponent === 0 ? "" : "." + digits.slice(-exponent)}`;
+}
+
 export type SignDisplay = "auto" | "always" | "never";
 
 /** Formats minor units for display, e.g. "₱1,234.50", "+₱20.00", "−₱5.00". */

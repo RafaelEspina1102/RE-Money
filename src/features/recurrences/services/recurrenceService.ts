@@ -311,6 +311,62 @@ export function getRecurrencesList(): RecurrencesList {
   };
 }
 
+export interface UpcomingOccurrence {
+  recurrenceId: number;
+  type: RecurrenceType;
+  /** When it will be created (epoch ms). */
+  at: number;
+  title: string;
+  subtitle: string;
+  icon: string;
+  color: string;
+  /** Home-currency amount; for a foreign one today's approximate value, or null when no rate is known. */
+  amountMinor: number | null;
+  approximate: boolean;
+  fromCredit: boolean;
+  toCredit: boolean;
+  blocked: string | null;
+}
+
+/**
+ * Every occurrence each recurrence will create from now until `untilMs`
+ * (Upcoming view). Read-only; capped per recurrence.
+ */
+export function listUpcomingOccurrences(untilMs: number, now: number = Date.now(), capPerRecurrence = 120): UpcomingOccurrence[] {
+  const list = getRecurrencesList();
+  const views = new Map([...list.transactions, ...list.transfers].map((view) => [view.id, view]));
+  const out: UpcomingOccurrence[] = [];
+  for (const row of listRecurrenceRows(db)) {
+    const view = views.get(row.id);
+    if (!view) continue;
+    const fromCredit = findAccount(db, row.accountId)?.kind === "credit";
+    const toCredit = row.toAccountId !== null && findAccount(db, row.toAccountId)?.kind === "credit";
+    const amountMinor = view.foreign ? view.foreign.approxHomeMinor : row.amountMinor;
+    // Start from now: anything already due is created on the next app open/foreground.
+    let current: RecurrenceRow = { ...row, lastOccurrenceAt: Math.max(row.lastOccurrenceAt ?? now - 1, now - 1) };
+    for (let i = 0; i < capPerRecurrence; i += 1) {
+      const next = pendingOccurrence(current);
+      if (next === null || next > untilMs) break;
+      current = { ...current, lastOccurrenceAt: next };
+      out.push({
+        recurrenceId: row.id,
+        type: row.type,
+        at: next,
+        title: view.title,
+        subtitle: view.subtitle,
+        icon: view.icon,
+        color: view.color,
+        amountMinor,
+        approximate: view.foreign !== null,
+        fromCredit,
+        toCredit,
+        blocked: view.blocked,
+      });
+    }
+  }
+  return out;
+}
+
 export interface RecurrenceForm {
   id: number;
   type: RecurrenceType;

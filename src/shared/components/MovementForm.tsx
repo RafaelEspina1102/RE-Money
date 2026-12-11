@@ -44,6 +44,7 @@ export function MovementForm({
   maxMinor,
   maxLabel,
   fixedAmountMinor,
+  suggestedAmountMinor,
   submitLabel,
   pending,
   error,
@@ -61,6 +62,8 @@ export function MovementForm({
   maxLabel?: string;
   /** When set, the amount is not editable (e.g. "Withdraw everything"). */
   fixedAmountMinor?: number;
+  /** New movement: amount filled in to start with (e.g. the installment due). */
+  suggestedAmountMinor?: number | null;
   submitLabel: string;
   pending: boolean;
   error: string | null;
@@ -75,7 +78,9 @@ export function MovementForm({
   const formatMoney = useFormatMoney();
   const toInput = useMinorToInput();
   const parse = useAmountParser();
-  const [amount, setAmount] = useState(initial?.amountMinor ? toInput(initial.amountMinor) : "");
+  const [amount, setAmount] = useState(
+    initial?.amountMinor ? toInput(initial.amountMinor) : suggestedAmountMinor ? toInput(suggestedAmountMinor) : "",
+  );
   const usableDefault = accounts.some((account) => account.id === defaultAccountId) ? defaultAccountId ?? null : null;
   const [accountId, setAccountId] = useState<number | null>(
     initial ? initial.accountId : (usableDefault ?? accounts[0]?.id ?? null),

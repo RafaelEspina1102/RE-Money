@@ -4,12 +4,14 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { usePeriod } from "@/providers/PeriodProvider";
 import { IconBadge } from "@/shared/components/AppIcon";
-import { Card, EmptyState, Muted, SectionHeader } from "@/shared/components/controls";
+import { Card, EmptyState, Muted, SectionHeader, SegmentedControl } from "@/shared/components/controls";
 import { MoneyText } from "@/shared/components/MoneyText";
 import { SelectField } from "@/shared/components/Pickers";
+import { useSettings } from "@/providers/SettingsProvider";
+import { addMonths, formatShortMonth } from "@/shared/lib/dates";
 import { font, spacing, useAppTheme } from "@/shared/theme/theme";
 
-import { useCashFlow, useCategoryBreakdown, useMonthlyTrend } from "../hooks/useAnalysis";
+import { useCashFlow, useCategoryBreakdown, useMonthComparison, useMonthlyTrend } from "../hooks/useAnalysis";
 import type { AnalysisMode } from "../services/analysisService";
 import { DonutChart } from "./DonutChart";
 import { TrendBars } from "./TrendBars";
@@ -18,7 +20,128 @@ const MODES = [
   { value: "expense" as const, label: "Expense overview" },
   { value: "income" as const, label: "Income overview" },
   { value: "cashflow" as const, label: "Cash flow" },
+  { value: "compare" as const, label: "Compare months" },
 ];
+
+/** "+12%", "−5%", or "—" when there is nothing to compare with. */
+function percentChange(current: number, other: number): string {
+  if (other === 0) return current === 0 ? "0%" : "—";
+  const pct = Math.round(((current - other) / Math.abs(other)) * 100);
+  return `${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct)}%`;
+}
+
+/**
+ * Month-to-month comparison (owner request 2026-12-11): the header month against the
+ * previous month or the same month last year, in total and by top-level category.
+ * For expenses a rise is shown in red; for income and net a rise is green.
+ */
+function Compare() {
+  const { period } = usePeriod();
+  const { colors } = useAppTheme();
+  const { currency } = useSettings();
+  const [against, setAgainst] = useState<"previous" | "year">("previous");
+  const [kind, setKind] = useState<"expense" | "income">("expense");
+  const otherPeriod = addMonths(period, against === "previous" ? -1 : -12);
+  const { data } = useMonthComparison(period, otherPeriod, kind);
+  if (!data) return null;
+  const currentLabel = formatShortMonth(period, currency.locale);
+  const otherLabel = formatShortMonth(otherPeriod, currency.locale);
+  // Good change → income colour, bad change → expense colour.
+  const toneOf = (diff: number, riseIsGood: boolean) =>
+    diff === 0 ? colors.textMuted : diff > 0 === riseIsGood ? colors.income : colors.expense;
+  // Net can be negative, so it keeps its sign; income and expense totals don't need one.
+  const totalRow = (label: string, current: number, other: number, riseIsGood: boolean, signed = false) => (
+    <View style={styles.compareRow}>
+      <Text style={[styles.compareName, { color: colors.text }]}>{label}</Text>
+      <MoneyText minor={other} sign={signed ? "auto" : "never"} style={[styles.compareCell, { color: colors.textMuted }]} />
+      <MoneyText minor={current} sign={signed ? "auto" : "never"} style={styles.compareCell} />
+      <Text style={[styles.compareChange, { color: toneOf(current - other, riseIsGood) }]}>
+        {percentChange(current, other)}
+      </Text>
+    </View>
+  );
+  const net = (p: { currentMinor: number; otherMinor: number }, q: { currentMinor: number; otherMinor: number }) => ({
+    currentMinor: p.currentMinor - q.currentMinor,
+    otherMinor: p.otherMinor - q.otherMinor,
+  });
+  const netTotals = net(data.income, data.expense);
+  return (
+    <>
+      <View style={styles.selector}>
+        <SegmentedControl<"previous" | "year">
+          options={[
+            { value: "previous", label: "Previous month" },
+            { value: "year", label: "Same month last year" },
+          ]}
+          value={against}
+          onChange={setAgainst}
+        />
+      </View>
+      <Card style={styles.card}>
+        <View style={styles.compareRow}>
+          <Text style={[styles.compareName, { color: colors.textMuted }]} />
+          <Text style={[styles.compareHead, { color: colors.textMuted }]}>{otherLabel}</Text>
+          <Text style={[styles.compareHead, { color: colors.textMuted }]}>{currentLabel}</Text>
+          <Text style={[styles.compareChange, { color: colors.textMuted }]}>Change</Text>
+        </View>
+        {totalRow("Income", data.income.currentMinor, data.income.otherMinor, true)}
+        {totalRow("Expense", data.expense.currentMinor, data.expense.otherMinor, false)}
+        {totalRow("Net", netTotals.currentMinor, netTotals.otherMinor, true, true)}
+      </Card>
+      <View style={styles.selector}>
+        <SegmentedControl<"expense" | "income">
+          options={[
+            { value: "expense", label: "Expenses" },
+            { value: "income", label: "Income" },
+          ]}
+          value={kind}
+          onChange={setKind}
+        />
+      </View>
+      <SectionHeader title="By category" right={<Muted>Biggest change first</Muted>} />
+      {data.rows.length === 0 ? (
+        <Muted style={styles.indent}>
+          No {kind === "expense" ? "expenses" : "income"} in {otherLabel} or {currentLabel}.
+        </Muted>
+      ) : (
+        data.rows.map((row) => (
+          <Pressable
+            key={row.categoryId}
+            accessibilityRole="button"
+            accessibilityHint="Opens this category's overview"
+            onPress={() => router.push({ pathname: "/category-overview", params: { id: String(row.categoryId) } })}
+            style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.surfaceAlt : colors.surface }]}
+          >
+            <IconBadge name={row.icon} color={row.color} size={36} />
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>
+                {row.name}
+              </Text>
+              <Text style={{ color: colors.textMuted, fontSize: font.small }}>
+                {otherLabel}: <MoneyText minor={row.otherMinor} sign="never" style={{ fontSize: font.small }} />
+              </Text>
+            </View>
+            <View style={{ alignItems: "flex-end" }}>
+              <MoneyText minor={row.currentMinor} tone={kind} sign="never" style={styles.amount} />
+              {row.diffMinor === 0 ? (
+                <Text style={{ color: colors.textMuted, fontSize: font.small }}>No change</Text>
+              ) : (
+                <Text style={{ color: toneOf(row.diffMinor, kind === "income"), fontSize: font.small, fontWeight: "700" }}>
+                  <MoneyText
+                    minor={row.diffMinor}
+                    sign="always"
+                    style={{ fontSize: font.small, fontWeight: "700", color: toneOf(row.diffMinor, kind === "income") }}
+                  />{" "}
+                  ({percentChange(row.currentMinor, row.otherMinor)})
+                </Text>
+              )}
+            </View>
+          </Pressable>
+        ))
+      )}
+    </>
+  );
+}
 
 function Breakdown({ kind }: { kind: "expense" | "income" }) {
   const { period } = usePeriod();
@@ -138,7 +261,7 @@ export function AnalysisScreen({ header }: { header: ReactNode }) {
       <View style={styles.selector}>
         <SelectField label="View" value={mode} options={MODES} onChange={(value) => value && setMode(value)} />
       </View>
-      {mode === "cashflow" ? <CashFlow /> : <Breakdown kind={mode} />}
+      {mode === "cashflow" ? <CashFlow /> : mode === "compare" ? <Compare /> : <Breakdown kind={mode} />}
       <Trend />
     </ScrollView>
   );
@@ -156,4 +279,9 @@ const styles = StyleSheet.create({
   flowRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   flowTotal: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.sm },
   indent: { paddingHorizontal: spacing.lg },
+  compareRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  compareName: { flex: 1, fontSize: font.body, fontWeight: "600" },
+  compareHead: { width: 92, textAlign: "right", fontSize: font.small, fontWeight: "700" },
+  compareCell: { width: 92, textAlign: "right", fontSize: font.small, fontWeight: "700" },
+  compareChange: { width: 52, textAlign: "right", fontSize: font.small, fontWeight: "700" },
 });

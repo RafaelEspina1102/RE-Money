@@ -100,6 +100,14 @@ export function formatTime(epochMs: number, locale: string): string {
   }
 }
 
+/** `epochMs` moved to another day (`YYYY-MM-DD`), keeping its local time of day. */
+export function withLocalDate(epochMs: number, localDate: string): number {
+  const time = new Date(epochMs);
+  const day = parseLocalDate(localDate);
+  day.setHours(time.getHours(), time.getMinutes(), time.getSeconds(), time.getMilliseconds());
+  return day.getTime();
+}
+
 /** `YYYY-MM-DD` plus N months, clamped to the month's last day (Jan 31 + 1 → Feb 28/29). */
 export function addMonthsToLocalDate(localDate: string, months: number): string {
   const [year, month, day] = localDate.split("-").map(Number);

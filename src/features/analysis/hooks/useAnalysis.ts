@@ -5,6 +5,7 @@ import {
   getCashFlow,
   getCategoryBreakdown,
   getCategoryOverview,
+  getMonthComparison,
   getMonthlyTrend,
 } from "../services/analysisService";
 
@@ -14,3 +15,5 @@ export const useCashFlow = (period: string) => useLiveData(() => getCashFlow(per
 export const useMonthlyTrend = (period: string) => useLiveData(() => getMonthlyTrend(period), [period]);
 export const useCategoryOverview = (id: number, period: string) =>
   useLiveData(() => getCategoryOverview(id, period), [id, period]);
+export const useMonthComparison = (period: string, otherPeriod: string, kind: CategoryKind) =>
+  useLiveData(() => getMonthComparison(period, otherPeriod, kind), [period, otherPeriod, kind]);

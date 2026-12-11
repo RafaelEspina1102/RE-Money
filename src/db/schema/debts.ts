@@ -22,6 +22,13 @@ export const debts = sqliteTable(
      * Set on the security deposit of a secured credit card: a `lent` debt (the bank
      * owes the deposit back) linked to that credit account. At most one per account.
      */
+    /**
+     * Installment plan (owner decision 2026-12-11): number of monthly installments, or
+     * null for none. With a plan, `due_date` is the first installment's due date.
+     */
+    installmentCount: integer("installment_count"),
+    /** Plan only: total to pay (≥ the amount; the difference is interest). Null = the amount (0%). */
+    totalMinor: integer("total_minor"),
     securedAccountId: integer("secured_account_id").references(() => accounts.id, { onDelete: "set null" }),
     note: text("note"),
     archivedAt: integer("archived_at"),

@@ -12,10 +12,13 @@ import {
   restoreAccount,
   updateAccount,
 } from "../services/accountService";
+import { getNetWorth } from "../services/netWorthService";
 
 export const useAccountsList = () => useLiveData(getAccountsList, []);
 /** `kind: "cash"` leaves out credit accounts (debts, savings, payments, income). */
 export const useAccountOptions = (kind?: "cash" | "credit") => useLiveData(() => getAccountOptions(kind), [kind]);
+/** Net worth as of today with its parts (Accounts tab card). */
+export const useNetWorth = () => useLiveData(getNetWorth, []);
 export const useAccountForm = (id: number | null) =>
   useLiveData(() => (id === null ? null : getAccountForm(id)), [id]);
 export const useAllTimeSummary = (accountIds: number[] = []) =>

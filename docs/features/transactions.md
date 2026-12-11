@@ -69,9 +69,59 @@ optional note → calculator keypad (digits, `.`, `+`, `−`, backspace; evaluat
 and time (defaults to now, editable). Save is disabled until the amount is positive and required pickers
 are set. Each form instance has an idempotency key so a double tap cannot insert twice.
 
+## Spreadsheet export (owner request 2026-12-11)
+
+Not in MoneyWallet. Settings → Backup → **Export records (CSV)…** picks a range (This month, Last month, This
+year, Last year, All time, or chosen dates) and opens the share sheet with `re-money-records-<from>_<to>.csv`.
+
+| Rule | Behaviour |
+|---|---|
+| Rows | One per record, oldest first, split like Records: a payment with an extra or interest gives a second row. Records of archived accounts are included. |
+| Columns | Date, Time, Type, Category, Parent category, Account, To account, Amount, Signed amount, Currency, Note, Linked to, Original amount, Original currency, Exchange rate. |
+| Numbers | Plain decimals (`1234.50`, `.` separator, no grouping) with the currency's decimal places, so spreadsheets read them as numbers. *Signed amount* is the effect on your money: + income, − expense, 0 transfers. |
+| Format | UTF-8 with BOM (so Excel shows ₱), RFC 4180 quoting, CRLF line ends. Text starting with `= + - @` gets a leading `'` so spreadsheets don't run it as a formula. |
+| Not a backup | It can't be restored; JSON / `.db` backups are separate. |
+
+Code: `src/features/transactions/{repositories/exportRepository,services/csvExportService}.ts`,
+`src/shared/lib/{csv,shareFile}.ts`, `src/features/settings/components/CsvExportCard.tsx`, route `(modals)/csv-export.tsx`.
+
+## Search (owner request 2026-12-11)
+
+MoneyWallet's `SearchActivity` searches every transaction with `LIKE '%text%'` on description, category,
+date, amount and note, newest first. RE-Money does the same from Records: the 🔍 button next to the filter
+opens a search field (250 ms after typing stops; ✕ or Android Back closes it).
+
+| Rule | Behaviour |
+|---|---|
+| Months | **All months** (owner choice). The month switcher and month totals are replaced by "N records found" with that list's Expense and Income. Closing the search goes back to the month. |
+| Matches | Case-insensitive *contains* on the note, category, parent category, any account of the record, the debt / credit / savings goal name, the date (`2026-12`, `12-25`) and the type label (Income, Transfer…). If the text reads as an amount (`250`, `1,250.50`), records of exactly that amount match too. `%`, `_` and `\` are literal. |
+| Filter | The Records filter still applies. Records hidden by archived accounts stay hidden (`visibleTransactionSql`). |
+| Limit | The newest **300** records; past that the header says "Showing the newest 300. Add more words or a filter." Totals cover the records listed. |
+| Rows | Same as Records: a payment with an extra or interest shows two rows. |
+
+## Bulk actions (owner request 2026-12-11)
+
+Not in MoneyWallet. In Records (month view or search results), **long-press** a record to start selecting;
+tap to add or remove; **Select all** takes every selectable record listed. The filter row becomes a selection
+bar: ✕ · "N selected" · Select all, then **Delete · Category · Account · Date**. ✕, Android Back, another month,
+filter or search, or a finished action clears the selection.
+
+| Rule | Behaviour |
+|---|---|
+| Selectable | Ordinary income, expense and transfer records only (`row.linked === null`). Debt, credit and savings records, their extra/interest rows, and card purchases that belong to a credit can't be selected; long-pressing one says where to change it. |
+| Delete | Confirmed. One `runWrite`: **one** bin entry ("N records", the date range) with every row, then each record is deleted. One Undo or one Recently deleted restore brings them all back with the same IDs. A single record uses the normal delete. |
+| Category | Only when the selection is all expenses or all incomes ("Choose only expenses or only incomes…"). Lists that kind's active categories. |
+| Account | Not when a transfer is selected ("Transfers have two accounts…"). With any income selected, only regular accounts are listed. Expenses moved to a credit account get a credit each (default deadline), exactly as an edit would. |
+| Date | One date; each record keeps its own time of day (`withLocalDate`). A future date makes them Scheduled. |
+| Edits | Confirmed ("Change N records to Food?"), all or nothing, and not undoable (same as editing one record). Each record goes through the single-edit path (`applyTransactionUpdate`), so validation, archived-account rules and credit creation are identical. |
+
 ## Code
 
 - `src/features/transactions/repositories/ledgerRepository.ts` — header + entry writes for every type.
 - `src/features/transactions/services/transactionService.ts` — create/update/delete ordinary rows.
 - `src/features/transactions/services/recordsService.ts` — month list and Records header summary (both take a `RecordFilter`).
 - `src/features/transactions/components/RecordFilterBar.tsx` — the filter bar and sheet (`MultiSelectSheet` in `Pickers.tsx`).
+- `transactionService.ts`: `applyTransactionUpdate` (one edit, inside a write), `bulkDeleteTransactions`, `bulkUpdateTransactions`.
+- `recordsService.ts`: `searchRecords` (`SEARCH_LIMIT`, `containsPattern`), `groupRecordsByDate`.
+- `src/features/transactions/components/{RecordsScreen,RecordSelectionBar,BulkEditSheet,RecordSearchField}.tsx`;
+  `SearchSummaryHeader` in `PeriodSummaryHeader.tsx`. The Records screen holds the filter, search and selection state.

@@ -13,9 +13,14 @@ export type ReminderKind = "debt" | "credit" | "savings" | "recurrence";
 /** Most days ahead a reminder can be set. */
 export const MAX_REMINDER_DAYS = 60;
 
+/** "Time to back up" every N days after the last backup (owner decision 2026-12-11). */
+export const BACKUP_INTERVALS = [7, 14, 30, 60, 90] as const;
+
 export interface ReminderPrefs {
   /** Days before the date to start reminding (0 = on the day); null = off. */
   days: Record<ReminderKind, number | null>;
+  /** Remind to back up this many days after the last backup; null = off. */
+  backupEvery: number | null;
   /** Also show reminders as phone notifications. */
   phone: boolean;
 }
@@ -37,6 +42,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastAccountId: null,
   reminders: {
     days: { debt: 3, credit: 3, savings: 7, recurrence: 1 },
+    backupEvery: 30,
     phone: true,
   },
 };
@@ -47,6 +53,15 @@ const REMINDER_KEYS: Record<ReminderKind, string> = {
   savings: "reminder_days_savings",
   recurrence: "reminder_days_recurrence",
 };
+
+const BACKUP_REMINDER_KEY = "reminder_backup_days";
+
+function parseBackupEvery(raw: string | undefined): number | null {
+  if (raw === undefined) return DEFAULT_SETTINGS.reminders.backupEvery;
+  if (raw === "off") return null;
+  const days = Number(raw);
+  return (BACKUP_INTERVALS as readonly number[]).includes(days) ? days : DEFAULT_SETTINGS.reminders.backupEvery;
+}
 
 function parseReminderDays(raw: string | undefined, fallback: number | null): number | null {
   if (raw === undefined) return fallback;
@@ -94,6 +109,7 @@ export function getSettings(): AppSettings {
         savings: parseReminderDays(raw[REMINDER_KEYS.savings], DEFAULT_SETTINGS.reminders.days.savings),
         recurrence: parseReminderDays(raw[REMINDER_KEYS.recurrence], DEFAULT_SETTINGS.reminders.days.recurrence),
       },
+      backupEvery: parseBackupEvery(raw[BACKUP_REMINDER_KEY]),
       phone: raw.reminder_phone === undefined ? DEFAULT_SETTINGS.reminders.phone : raw.reminder_phone === "true",
     },
   };
@@ -134,6 +150,7 @@ export async function updateSettings(update: SettingsUpdate): Promise<void> {
 
 export interface ReminderSettingsUpdate {
   days?: Partial<Record<ReminderKind, number | null>>;
+  backupEvery?: number | null;
   phone?: boolean;
 }
 
@@ -145,8 +162,13 @@ export async function updateReminderSettings(update: ReminderSettingsUpdate): Pr
       throw validationError(`Reminder days must be 0–${MAX_REMINDER_DAYS}.`, "days");
     }
   }
+  const backupEvery = update.backupEvery;
+  if (backupEvery !== undefined && backupEvery !== null && !(BACKUP_INTERVALS as readonly number[]).includes(backupEvery)) {
+    throw validationError("Choose how often to be reminded to back up.", "backupEvery");
+  }
   return runWrite((tx) => {
     for (const [kind, value] of days) writeSetting(tx, REMINDER_KEYS[kind], value === null ? "off" : String(value));
+    if (backupEvery !== undefined) writeSetting(tx, BACKUP_REMINDER_KEY, backupEvery === null ? "off" : String(backupEvery));
     if (update.phone !== undefined) writeSetting(tx, "reminder_phone", String(update.phone));
   });
 }

@@ -7,7 +7,8 @@ import { FloatingCard } from "@/shared/components/FloatingCard";
 import { MoneyText, useFormatMoney } from "@/shared/components/MoneyText";
 import { MovementHistory } from "@/shared/components/MovementHistory";
 import { ProgressBar } from "@/shared/components/ProgressBar";
-import { formatLocalDate } from "@/shared/lib/dates";
+import { InstallmentSchedule } from "@/shared/components/InstallmentSchedule";
+import { formatLocalDate, todayLocalDate } from "@/shared/lib/dates";
 import { font, spacing, useAppTheme } from "@/shared/theme/theme";
 
 import {
@@ -67,11 +68,17 @@ export function DebtDetailCard({ id }: { id: number }) {
         <Text style={{ color: colors.textMuted }}>Amount</Text>
         <MoneyText minor={data.principalMinor} tone={tone} sign="never" style={styles.amount} />
       </View>
+      {data.plan && data.plan.interestMinor > 0 ? (
+        <View style={styles.line}>
+          <Text style={{ color: colors.textMuted }}>Total {borrowed ? "to pay" : "to receive"} (with interest)</Text>
+          <MoneyText minor={data.totalMinor} tone={tone} sign="never" style={styles.amount} />
+        </View>
+      ) : null}
       <View style={styles.line}>
         <Text style={{ color: colors.textMuted }}>{borrowed ? "Paid" : "Collected"}</Text>
         <MoneyText minor={data.paidMinor} style={styles.amount} />
       </View>
-      <ProgressBar ratio={data.principalMinor ? data.paidMinor / data.principalMinor : 0} color={borrowed ? colors.expense : colors.income} />
+      <ProgressBar ratio={data.totalMinor ? data.paidMinor / data.totalMinor : 0} color={borrowed ? colors.expense : colors.income} />
       <View style={styles.line}>
         <Text style={{ color: colors.text, fontWeight: "700" }}>{data.settled ? "Settled" : "Left to settle"}</Text>
         <MoneyText minor={data.outstandingMinor} style={styles.amount} />
@@ -79,7 +86,15 @@ export function DebtDetailCard({ id }: { id: number }) {
       {data.overpaidMinor > 0 ? (
         <>
           <View style={styles.line}>
-            <Text style={{ color: colors.textMuted }}>{borrowed ? "Paid more than borrowed" : "Received more than lent"}</Text>
+            <Text style={{ color: colors.textMuted }}>
+              {data.plan
+                ? borrowed
+                  ? "Paid more than the total"
+                  : "Received more than the total"
+                : borrowed
+                  ? "Paid more than borrowed"
+                  : "Received more than lent"}
+            </Text>
             <MoneyText minor={data.overpaidMinor} tone={tone} style={styles.amount} />
           </View>
           <Muted>
@@ -87,7 +102,7 @@ export function DebtDetailCard({ id }: { id: number }) {
           </Muted>
         </>
       ) : null}
-      {data.dueDate ? (
+      {data.dueDate && !data.plan ? (
         <Muted style={data.overdue ? { color: colors.expense } : undefined}>
           {data.overdue ? "Past deadline since" : "Deadline"} {formatLocalDate(data.dueDate, currency.locale)}
         </Muted>
@@ -101,6 +116,9 @@ export function DebtDetailCard({ id }: { id: number }) {
           variant="secondary"
           onPress={() => router.push({ pathname: "/payment", params: { kind: "debt", id: String(id) } })}
         />
+      ) : null}
+      {data.plan ? (
+        <InstallmentSchedule plan={data.plan} paidMinor={data.paidMinor} today={todayLocalDate()} receiving={!borrowed} />
       ) : null}
       <SectionHeader title="History" />
       <MovementHistory

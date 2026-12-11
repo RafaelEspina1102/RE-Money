@@ -49,6 +49,9 @@ const dark: Palette = {
   overlay: "rgba(0, 0, 0, 0.6)",
 };
 
+/** Both palettes, for code that draws outside React's theme context (the home-screen widget). */
+export const PALETTES = { light, dark } as const;
+
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const radius = { sm: 8, md: 12, lg: 16, pill: 999 } as const;
 export const font = { small: 12, body: 15, title: 17, large: 22, huge: 30 } as const;

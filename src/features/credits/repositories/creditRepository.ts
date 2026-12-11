@@ -21,7 +21,7 @@ export function findCreditBySource(ex: DbExecutor, transactionId: number): Credi
 export function insertCredit(
   ex: DbExecutor,
   values: Pick<CreditRow, "name" | "icon" | "initialOwedMinor" | "dueDate" | "note"> &
-    Partial<Pick<CreditRow, "accountId" | "sourceTransactionId">>,
+    Partial<Pick<CreditRow, "accountId" | "sourceTransactionId" | "installmentCount" | "totalMinor">>,
 ): number {
   const now = Date.now();
   return ex
@@ -34,7 +34,9 @@ export function insertCredit(
 export function updateCreditRow(
   ex: DbExecutor,
   id: number,
-  values: Partial<Pick<CreditRow, "name" | "icon" | "initialOwedMinor" | "dueDate" | "note" | "archivedAt">>,
+  values: Partial<
+    Pick<CreditRow, "name" | "icon" | "initialOwedMinor" | "dueDate" | "note" | "archivedAt" | "installmentCount" | "totalMinor">
+  >,
 ): void {
   ex.update(credits)
     .set({ ...values, updatedAt: Date.now() })

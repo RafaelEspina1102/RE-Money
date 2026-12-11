@@ -41,12 +41,34 @@ const CHECKS: { check: string; query: ReturnType<typeof sql> }[] = [
   {
     check: "credit-account credit payment must take from a regular account and give back to its credit account",
     query: sql`SELECT t.id FROM transactions t JOIN credits c ON c.id = t.credit_id
-      WHERE t.type = 'credit_payment' AND c.account_id IS NOT NULL AND (
+      WHERE t.type = 'credit_payment' AND c.account_id IS NOT NULL AND c.total_minor IS NULL AND (
         (SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) <> 2
         OR NOT EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id
           AND e.account_id = c.account_id AND e.amount_minor = t.amount_minor)
         OR NOT EXISTS (SELECT 1 FROM transaction_entries e JOIN accounts a ON a.id = e.account_id
           WHERE e.transaction_id = t.id AND a.kind = 'cash' AND e.amount_minor = -t.amount_minor))`,
+  },
+  {
+    // With interest, the card gets back the payment minus its interest share (owner decision 2026-12-11).
+    check: "card installment payment must take from a regular account and give back at most the payment to its credit account",
+    query: sql`SELECT t.id FROM transactions t JOIN credits c ON c.id = t.credit_id
+      WHERE t.type = 'credit_payment' AND c.account_id IS NOT NULL AND c.total_minor IS NOT NULL AND (
+        (SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) NOT IN (1, 2)
+        OR EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id
+          AND e.account_id <> c.account_id AND e.amount_minor <> -t.amount_minor)
+        OR EXISTS (SELECT 1 FROM transaction_entries e WHERE e.transaction_id = t.id
+          AND e.account_id = c.account_id AND (e.amount_minor <= 0 OR e.amount_minor > t.amount_minor))
+        OR NOT EXISTS (SELECT 1 FROM transaction_entries e JOIN accounts a ON a.id = e.account_id
+          WHERE e.transaction_id = t.id AND a.kind = 'cash' AND e.amount_minor = -t.amount_minor))`,
+  },
+  {
+    check: "installment plan must have 2-120 installments and a first due date, and a total above the amount only with a plan",
+    query: sql`SELECT id FROM (
+      SELECT d.id, d.installment_count AS n, d.total_minor AS total, d.principal_minor AS amount, d.due_date AS due FROM debts d
+      UNION ALL
+      SELECT c.id, c.installment_count, c.total_minor, c.initial_owed_minor, c.due_date FROM credits c
+    ) WHERE (n IS NOT NULL AND (n < 2 OR n > 120 OR due IS NULL))
+      OR (total IS NOT NULL AND (n IS NULL OR total <= amount))`,
   },
   {
     check: "credit-account credit must point to its expense/transfer from that credit account, for the same amount",
@@ -94,9 +116,9 @@ const CHECKS: { check: string; query: ReturnType<typeof sql> }[] = [
   },
   // No debt-overpayment check: debts may be overpaid (owner decision 2026-11-16).
   {
-    check: "credit payments must not exceed the amount owed",
+    check: "credit payments must not exceed the amount owed (with a plan, its total)",
     query: sql`SELECT c.id FROM credits c WHERE COALESCE((SELECT SUM(amount_minor) FROM transactions t
-      WHERE t.credit_id = c.id), 0) > c.initial_owed_minor`,
+      WHERE t.credit_id = c.id), 0) > COALESCE(c.total_minor, c.initial_owed_minor)`,
   },
   {
     check: "savings progress must not be negative",

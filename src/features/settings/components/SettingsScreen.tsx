@@ -1,7 +1,8 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text } from "react-native";
 
+import { WidgetSection } from "@/features/widgets/components/WidgetSection";
 import { useSettings } from "@/providers/SettingsProvider";
 import { Button, Card, CollapsibleSection, ErrorText, Muted, SegmentedControl, TextField } from "@/shared/components/controls";
 import { useFormatMoney } from "@/shared/components/MoneyText";
@@ -95,6 +96,11 @@ export function SettingsScreen({
       <CollapsibleSection title="Reminders" summary="When to remind you, phone notifications">
         {remindersSection}
       </CollapsibleSection>
+      {Platform.OS === "android" ? (
+        <CollapsibleSection title="Home-screen widget" summary="Your balance and + Expense on the home screen">
+          <WidgetSection />
+        </CollapsibleSection>
+      ) : null}
       <CollapsibleSection title="Exchange rates" summary="Rates for foreign-currency recurrences">
         {exchangeRatesSection}
       </CollapsibleSection>

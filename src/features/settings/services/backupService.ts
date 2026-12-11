@@ -1,12 +1,13 @@
 import Constants from "expo-constants";
 import * as DocumentPicker from "expo-document-picker";
-import { File, Paths } from "expo-file-system";
-import * as Sharing from "expo-sharing";
+import { File } from "expo-file-system";
 
-import { db, runWrite } from "@/db/client";
+import { db, type DbExecutor, runWrite } from "@/db/client";
 import { findIntegrityViolations } from "@/db/diagnostics";
 import { CURRENT_SCHEMA_VERSION, readSnapshot, serializeDatabase } from "@/db/snapshot";
-import { AppError, validationError } from "@/shared/lib/errors";
+import { validationError } from "@/shared/lib/errors";
+import { toLocalDate } from "@/shared/lib/dates";
+import { writeAndShare } from "@/shared/lib/shareFile";
 
 import { ensureDebtExtraCategories } from "../../debts/services/debtExtraService";
 import {
@@ -15,10 +16,12 @@ import {
   type BackupRow,
   type BackupTableKey,
   columnsOf,
+  firstRecordCreatedAt,
   readAllTables,
   replaceAllData,
   TABLE_NAMES,
 } from "../repositories/backupRepository";
+import { readAllSettings, writeSetting } from "../repositories/settingsRepository";
 
 /** Versioned JSON backup envelope (architecture §13.6). */
 export const BACKUP_FORMAT_VERSION = 1;
@@ -64,28 +67,47 @@ export function buildBackup(): BackupEnvelope {
   };
 }
 
-async function writeAndShare(name: string, content: string | Uint8Array, mimeType: string): Promise<void> {
-  const file = new File(Paths.cache, name);
-  if (file.exists) file.delete();
-  file.create();
-  file.write(content);
-  if (!(await Sharing.isAvailableAsync())) {
-    throw new AppError("STORAGE", "Sharing isn't available on this device, so the backup can't be saved.");
-  }
-  // The share sheet lets the user save to Files/Drive/etc. Nothing is uploaded by the app.
-  await Sharing.shareAsync(file.uri, { mimeType, dialogTitle: "Save RE-Money backup" });
+const BACKUP_DIALOG = "Save RE-Money backup";
+
+/**
+ * When the last backup was exported (ISO time), for the backup reminder. The share
+ * sheet can't tell whether the file was actually saved, so opening it counts.
+ */
+const LAST_BACKUP_KEY = "last_backup_at";
+
+function writeLastBackup(ex: DbExecutor, iso: string) {
+  if (!Number.isNaN(Date.parse(iso))) writeSetting(ex, LAST_BACKUP_KEY, iso);
+}
+
+export interface BackupStatus {
+  /** Local date of the last export, or null if never. */
+  lastBackupDate: string | null;
+  /** Local date the oldest record still in the app was entered, or null when there are no records. */
+  firstRecordDate: string | null;
+}
+
+export function getBackupStatus(ex: DbExecutor = db): BackupStatus {
+  const raw = readAllSettings(ex)[LAST_BACKUP_KEY];
+  const last = raw ? Date.parse(raw) : Number.NaN;
+  const first = firstRecordCreatedAt(ex);
+  return {
+    lastBackupDate: Number.isNaN(last) ? null : toLocalDate(new Date(last)),
+    firstRecordDate: first === null ? null : toLocalDate(new Date(first)),
+  };
 }
 
 /** Primary backup: portable, inspectable JSON. Read-only for the database. */
 export async function exportJsonBackup(): Promise<void> {
   const envelope = buildBackup();
-  await writeAndShare(`re-money-backup-${stamp()}.json`, JSON.stringify(envelope), "application/json");
+  await writeAndShare(`re-money-backup-${stamp()}.json`, JSON.stringify(envelope), "application/json", BACKUP_DIALOG);
+  await runWrite((tx) => writeLastBackup(tx, envelope.exportedAt));
 }
 
 /** Exact copy of the database file, for advanced users. */
 export async function exportDatabaseFile(): Promise<void> {
   const bytes = await serializeDatabase();
-  await writeAndShare(`re-money-${stamp()}.db`, bytes, "application/vnd.sqlite3");
+  await writeAndShare(`re-money-${stamp()}.db`, bytes, "application/vnd.sqlite3", BACKUP_DIALOG);
+  await runWrite((tx) => writeLastBackup(tx, new Date().toISOString()));
 }
 
 // ---------- validation ----------
@@ -260,6 +282,8 @@ export async function restoreBackup(envelope: BackupEnvelope): Promise<void> {
   const clean = validateBackup(envelope);
   return runWrite((tx) => {
     replaceAllData(tx, clean.data);
+    // The restored settings are the backup's own: it was made at `exportedAt` (empty for a .db file).
+    if (clean.exportedAt) writeLastBackup(tx, clean.exportedAt);
     // Backups from before 2026-12-03 have no categories for debt extras.
     ensureDebtExtraCategories(tx);
     const violations = findIntegrityViolations(tx);

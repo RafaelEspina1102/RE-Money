@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, type AnyColumn, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import {
@@ -13,17 +13,18 @@ import {
 import { lastDayOfPeriod, todayLocalDate } from "@/shared/lib/dates";
 import { convertMinor, findForeignCurrency, formatForeign, formatScaledRate } from "@/shared/lib/currency";
 import { notFoundError } from "@/shared/lib/errors";
+import { parseAmountToMinor } from "@/shared/lib/money";
 
 import { readAllSettings } from "../../settings/repositories/settingsRepository";
 
 import {
   accountBalancesAsOf,
   categoryOrExtraSql,
-  type DebtExtra,
+  type Extra,
   filterConditionsSql,
   findEntries,
   type LedgerFilter,
-  listDebtExtras,
+  listExtras,
   sumByType,
   visibleTransactionSql,
 } from "../repositories/ledgerRepository";
@@ -117,8 +118,8 @@ function foreignDetails(t: typeof transactions.$inferSelect): RecordRow["foreign
   };
 }
 
-function loadRecordRows(condition: SQL | undefined): RecordRow[] {
-  const rows = db
+function loadRecordRows(condition: SQL | undefined, limit?: number): RecordRow[] {
+  const query = db
     .select({
       t: transactions,
       categoryName: categories.name,
@@ -127,6 +128,8 @@ function loadRecordRows(condition: SQL | undefined): RecordRow[] {
       debtName: debts.name,
       creditName: credits.name,
       goalName: savingsGoals.name,
+      /** Set when the debt/credit has an installment plan with a total to pay. */
+      planTotal: sql<number | null>`COALESCE(${debts.totalMinor}, ${credits.totalMinor})`,
     })
     .from(transactions)
     .leftJoin(categories, eq(categories.id, transactions.categoryId))
@@ -134,8 +137,8 @@ function loadRecordRows(condition: SQL | undefined): RecordRow[] {
     .leftJoin(credits, eq(credits.id, transactions.creditId))
     .leftJoin(savingsGoals, eq(savingsGoals.id, transactions.savingsGoalId))
     .where(condition)
-    .orderBy(desc(transactions.occurredAt), desc(transactions.id))
-    .all();
+    .orderBy(desc(transactions.occurredAt), desc(transactions.id));
+  const rows = limit === undefined ? query.all() : query.limit(limit).all();
 
   const entries = findEntries(
     db,
@@ -171,7 +174,9 @@ function loadRecordRows(condition: SQL | undefined): RecordRow[] {
     entriesByTx.set(entry.transactionId, list);
   }
   const today = todayLocalDate();
-  const extras = rows.some((row) => row.t.debtId !== null) ? listDebtExtras(db) : new Map<number, DebtExtra>();
+  const extras = rows.some((row) => row.t.debtId !== null || row.t.creditId !== null)
+    ? listExtras(db)
+    : new Map<number, Extra>();
   const extraCategoryIds = [...new Set([...extras.values()].flatMap((extra) => extra.categoryId ?? []))];
   const extraCategories = new Map(
     extraCategoryIds.length
@@ -184,7 +189,7 @@ function loadRecordRows(condition: SQL | undefined): RecordRow[] {
       : [],
   );
 
-  return rows.flatMap<RecordRow>(({ t, categoryName, categoryIcon, categoryColor, debtName, creditName, goalName }) => {
+  return rows.flatMap<RecordRow>(({ t, categoryName, categoryIcon, categoryColor, debtName, creditName, goalName, planTotal }) => {
     const txEntries = entriesByTx.get(t.id) ?? [];
     const signedMinor = txEntries.reduce((sum, entry) => sum + entry.amountMinor, 0);
     const from = txEntries.find((entry) => entry.amountMinor < 0);
@@ -252,7 +257,7 @@ function loadRecordRows(condition: SQL | undefined): RecordRow[] {
       type: extra.type,
       categoryId: extra.categoryId,
       title: category?.name ?? TYPE_LABELS[extra.type],
-      subtitle: `${account || "No account"} · Extra on ${ownerName}`,
+      subtitle: `${account || "No account"} · ${planTotal !== null ? "Interest on" : "Extra on"} ${ownerName}`,
       icon: category?.icon ?? "hand-coins",
       color: category?.color ?? NEUTRAL_COLOR,
       amountMinor: extra.extraMinor,
@@ -262,7 +267,8 @@ function loadRecordRows(condition: SQL | undefined): RecordRow[] {
     };
     const restMinor = t.amountMinor - extra.extraMinor;
     if (restMinor <= 0) return extraRow;
-    return [{ ...main, amountMinor: restMinor, signedMinor: sign * restMinor }, extraRow];
+    // A card payment gives the rest back to the card, so its own effect is what's left after the interest.
+    return [{ ...main, amountMinor: restMinor, signedMinor: signedMinor - extraRow.signedMinor }, extraRow];
   });
 }
 
@@ -278,16 +284,28 @@ export function isFiltered(filter?: RecordFilter): boolean {
   return !!filter && ((filter.accountIds?.length ?? 0) > 0 || (filter.categoryIds?.length ?? 0) > 0);
 }
 
+/** SQL for the Records filter, plus the visibility rule (hidden = archived accounts only). */
+function visibleAndFiltered(filter: RecordFilter): SQL[] {
+  return [
+    visibleTransactionSql(transactions.id),
+    ...filterConditionsSql(filter, transactions.id, categoryOrExtraSql(transactions.id, transactions.categoryId)),
+  ];
+}
+
+/** With a category filter, a debt payment matches only through its extra. */
+const matchesCategoryFilter = (filter: RecordFilter) => (row: RecordRow) =>
+  !filter.categoryIds?.length || (row.categoryId !== null && filter.categoryIds.includes(row.categoryId));
+
 /** One month of records, newest first. Hidden records (archived accounts only) are left out. */
 export function getRecords(period: string, filter: RecordFilter = NO_FILTER): RecordGroup[] {
-  const rows = loadRecordRows(
-    and(
-      eq(transactions.period, period),
-      visibleTransactionSql(transactions.id),
-      ...filterConditionsSql(filter, transactions.id, categoryOrExtraSql(transactions.id, transactions.categoryId)),
-    ),
-    // With a category filter, a debt payment matches only through its extra.
-  ).filter((row) => !filter.categoryIds?.length || (row.categoryId !== null && filter.categoryIds.includes(row.categoryId)));
+  const rows = loadRecordRows(and(eq(transactions.period, period), ...visibleAndFiltered(filter))).filter(
+    matchesCategoryFilter(filter),
+  );
+  return groupRecordsByDate(rows);
+}
+
+/** Rows (newest first) grouped by day, each with its income − expense. */
+export function groupRecordsByDate(rows: RecordRow[]): RecordGroup[] {
   const groups: RecordGroup[] = [];
   for (const row of rows) {
     let group = groups[groups.length - 1];
@@ -300,6 +318,67 @@ export function getRecords(period: string, filter: RecordFilter = NO_FILTER): Re
     if (row.type === "expense") group.netMinor -= row.amountMinor;
   }
   return groups;
+}
+
+/** Search shows at most this many records (newest first). */
+export const SEARCH_LIMIT = 300;
+
+export interface RecordSearch {
+  groups: RecordGroup[];
+  /** Rows shown (a payment with an extra counts twice, as in the list). */
+  count: number;
+  incomeMinor: number;
+  expenseMinor: number;
+  /** More records match than `SEARCH_LIMIT`. */
+  truncated: boolean;
+}
+
+/** `LIKE` pattern for "contains", with `%`, `_` and `\` taken literally (`ESCAPE '\'`). */
+export function containsPattern(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/**
+ * Records search (owner request 2026-12-11), all months, newest first, like MoneyWallet's
+ * SearchActivity. Matches the note, category or its parent, any account, the debt / credit /
+ * savings goal, the date (`2026-12-25`), the type ("transfer"), or the exact amount when the
+ * text reads as one. The Records filter still applies; hidden records stay hidden.
+ */
+export function searchRecords(query: string, filter: RecordFilter = NO_FILTER): RecordSearch {
+  const text = query.trim();
+  if (!text) return { groups: [], count: 0, incomeMinor: 0, expenseMinor: 0, truncated: false };
+  const pattern = containsPattern(text);
+  const like = (column: SQL | AnyColumn) => sql`${column} LIKE ${pattern} ESCAPE '\\'`;
+  const lower = text.toLowerCase();
+  const types = (Object.keys(TYPE_LABELS) as TransactionType[]).filter((type) => TYPE_LABELS[type].toLowerCase().includes(lower));
+  const amountMinor = parseAmountToMinor(text.replace(/,/g, ""), homeExponent());
+  const matches: SQL[] = [
+    like(transactions.note),
+    like(transactions.localDate),
+    like(categories.name),
+    sql`EXISTS (SELECT 1 FROM categories pc WHERE pc.id = ${categories.parentId} AND ${like(sql`pc.name`)})`,
+    sql`EXISTS (SELECT 1 FROM transaction_entries se JOIN accounts sa ON sa.id = se.account_id
+      WHERE se.transaction_id = ${transactions.id} AND ${like(sql`sa.name`)})`,
+    like(debts.name),
+    like(credits.name),
+    like(savingsGoals.name),
+  ];
+  if (types.length > 0) matches.push(inArray(transactions.type, types));
+  if (amountMinor !== null && amountMinor > 0) matches.push(eq(transactions.amountMinor, amountMinor));
+
+  // One extra row tells whether there are more than the limit.
+  const loaded = loadRecordRows(and(or(...matches), ...visibleAndFiltered(filter)), SEARCH_LIMIT + 1);
+  const truncated = new Set(loaded.map((row) => row.id)).size > SEARCH_LIMIT;
+  const lastId = truncated ? [...new Set(loaded.map((row) => row.id))][SEARCH_LIMIT - 1] : null;
+  const kept = lastId === null ? loaded : loaded.slice(0, loaded.findLastIndex((row) => row.id === lastId) + 1);
+  const rows = kept.filter(matchesCategoryFilter(filter));
+  let incomeMinor = 0;
+  let expenseMinor = 0;
+  for (const row of rows) {
+    if (row.tone === "income") incomeMinor += row.amountMinor;
+    if (row.tone === "expense") expenseMinor += row.amountMinor;
+  }
+  return { groups: groupRecordsByDate(rows), count: rows.length, incomeMinor, expenseMinor, truncated };
 }
 
 export interface PeriodSummary {

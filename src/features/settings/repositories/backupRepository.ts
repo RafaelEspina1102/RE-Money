@@ -49,3 +49,9 @@ export function replaceAllData(ex: DbExecutor, data: BackupData): void {
     .onConflictDoNothing({ target: appSettings.key })
     .run();
 }
+
+/** When the first record still in the app was entered (epoch ms), or null when there are none. */
+export function firstRecordCreatedAt(ex: DbExecutor): number | null {
+  const row = ex.get<{ first: number | null }>(sql`SELECT MIN(created_at) AS first FROM transactions`);
+  return row?.first === null || row?.first === undefined ? null : Number(row.first);
+}

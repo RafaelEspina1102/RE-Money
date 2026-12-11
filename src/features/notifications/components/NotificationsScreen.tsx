@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { ChevronDown, ChevronUp } from "lucide-react-native";
+import { CalendarClock, ChevronDown, ChevronUp } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -19,12 +19,15 @@ const KIND_LABEL: Record<Reminder["kind"], string> = {
   credit: "Credit",
   savings: "Savings",
   recurrence: "Recurrence",
+  backup: "Backup",
 };
 
 function open(reminder: Reminder) {
   const id = String(reminder.id);
   if (reminder.kind === "debt" || reminder.kind === "credit") {
     router.push({ pathname: "/debt-detail", params: { kind: reminder.kind, id } });
+  } else if (reminder.kind === "backup") {
+    router.push("/settings");
   } else if (reminder.kind === "savings") {
     router.push({ pathname: "/savings-detail", params: { id } });
   } else {
@@ -67,7 +70,9 @@ function ReminderRow({ reminder, isNew }: { reminder: Reminder; isNew: boolean }
             <Text style={styles.newText}>NEW</Text>
           </View>
         ) : null}
-        <MoneyText minor={reminder.amountMinor} tone={reminder.tone} sign="never" style={styles.amount} />
+        {reminder.kind === "backup" ? null : (
+          <MoneyText minor={reminder.amountMinor} tone={reminder.tone} sign="never" style={styles.amount} />
+        )}
       </View>
     </Pressable>
   );
@@ -97,13 +102,23 @@ export function NotificationsScreen() {
   const { colors } = useAppTheme();
   return (
     <ScrollView contentContainerStyle={styles.list}>
-      <SectionHeader title="Coming up" />
+      <SectionHeader
+        title="Coming up"
+        right={
+          <Button
+            label="All upcoming"
+            variant="ghost"
+            icon={<CalendarClock size={18} color={colors.primary} />}
+            onPress={() => router.push("/upcoming")}
+          />
+        }
+      />
       {reminders?.length ? (
         reminders.map((reminder) => <ReminderRow key={reminder.key} reminder={reminder} isNew={fresh.has(reminder.key)} />)
       ) : (
         <EmptyState
           title="You're all caught up"
-          message="Debts, credits, savings goals and recurrences show here when their date is getting close."
+          message="Debts, credits, savings goals, recurrences and backup reminders show here when their date is getting close."
         />
       )}
       <SectionHeader

@@ -8,10 +8,14 @@ import { UndoBar } from "@/features/trash/components/UndoBar";
 import { RecurrenceRunner } from "@/providers/RecurrenceRunner";
 import { ReminderNotifier } from "@/providers/ReminderNotifier";
 import { TrashPurger } from "@/providers/TrashPurger";
+import { WidgetUpdater } from "@/providers/WidgetUpdater";
 import { SettingsProvider } from "@/providers/SettingsProvider";
 import { useAppTheme } from "@/shared/theme/theme";
 
 export { AppErrorBoundary as ErrorBoundary } from "@/shared/components/ErrorFallback";
+
+/** A deep link straight to a modal (the widget's + Expense) still has the app underneath to go back to. */
+export const unstable_settings = { anchor: "(drawer)" };
 
 const CARD_OPTIONS = {
   presentation: "transparentModal",
@@ -35,6 +39,8 @@ const CARD_ROUTES = [
   "category-overview",
   "reset",
   "exchange-rate",
+  "csv-export",
+  "widget",
 ];
 
 function RootStack() {
@@ -87,6 +93,7 @@ export default function RootLayout() {
             <RecurrenceRunner />
             <TrashPurger />
             <ReminderNotifier />
+            <WidgetUpdater />
             <RootStack />
             <UndoBar />
           </PeriodProvider>

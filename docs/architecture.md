@@ -131,13 +131,14 @@ The following are not part of the requirements and must not be invented without 
 
 - Bank syncing, cloud sync, or user accounts.
 - Multi-currency accounts. (Exchange rates for **recurrences only** are approved as an optional, internet-using extra and built, see [`features/recurrences.md`](./features/recurrences.md#planned-foreign-currency-recurrences-approved-2026-11-15-not-built-yet). Accounts stay single-currency.)
-- Interest, fees, penalties, or amortization schedules for debt or credit.
+- Fees, penalties, or interest rate / amortization formulas for debt or credit. (Owner decisions: what is paid beyond a debt's amount is an expense/income, 2026-12-03; installment plans with a user-entered total to pay, the difference spread over the payments as interest, 2026-12-11. See [`features/debts.md`](./features/debts.md#installment-plans-owner-request-2026-12-11).)
 - Credit-card purchase capture; a credit is an existing outstanding obligation.
 - Split transactions across multiple categories.
 - ~~Recurring transactions.~~ Added 2026-11-15 at the owner's request, following MoneyWallet: see [`features/recurrences.md`](./features/recurrences.md).
 - Attachments or receipt photos.
-- ~~Notifications or reminders.~~ Added 2026-11-19 at the owner's request: deadline/target-date reminders for debts, credits, savings goals and recurrences (bell + Notifications screen, red dot for new ones, optional local phone notifications via `expo-notifications`, red/shaking debt and credit cards inside the reminder window). Reminders are derived from data, never stored; only "seen" keys and a push log live in `app_settings`. Local only: no push server, token, or network. Code: `src/features/notifications/`, `src/providers/ReminderNotifier.tsx`.
+- ~~Notifications or reminders.~~ Added 2026-11-19 at the owner's request: deadline/target-date reminders for debts, credits, savings goals and recurrences (bell + Notifications screen, red dot for new ones, optional local phone notifications via `expo-notifications`, red/shaking debt and credit cards inside the reminder window). Reminders are derived from data, never stored; only "seen" keys and a push log live in `app_settings`. Local only: no push server, token, or network. Code: `src/features/notifications/`, `src/providers/ReminderNotifier.tsx`. 2026-12-11: a **backup reminder** ("Time to back up", every 7/14/30/60/90 days after the last JSON or `.db` export, default 30, Off possible; `reminder_backup_days`, `last_backup_at` in `app_settings`). Opening the share sheet counts as a backup, since Android doesn't say whether the file was saved; a restore sets `last_backup_at` to the backup's `exportedAt`. Installment plans make debt and credit reminders follow each installment. The sidebar **Upcoming** screen lists everything due in the next 7/30/90 days (`src/features/upcoming/`).
 - App lock, biometrics, or database encryption (SQLCipher is discussed as a future option).
+- ~~Home-screen widgets.~~ Added 2026-12-11 at the owner's request: an Android Balance widget (Total balance or chosen accounts, + Expense button), drawn from local data only. See [`features/widget.md`](./features/widget.md).
 - Analytics, telemetry, or crash reporting that requires network access.
 
 ---

@@ -7,6 +7,7 @@ import { getCreditsList } from "../../credits/services/creditService";
 import { getDebtsList } from "../../debts/services/debtService";
 import { getRecurrencesList } from "../../recurrences/services/recurrenceService";
 import { getSavingsList } from "../../savings/services/savingsService";
+import { getBackupStatus } from "../../settings/services/backupService";
 import { readAllSettings, writeSetting } from "../../settings/repositories/settingsRepository";
 import { getSettings, type ReminderKind } from "../../settings/services/settingsService";
 
@@ -27,9 +28,12 @@ const PUSH_HOUR = 9;
 /** Android caps scheduled alarms per app; keep only the nearest ones. */
 const MAX_SCHEDULED = 50;
 
+/** What a reminder is about: a dated item, or the backup reminder. */
+export type ReminderSource = ReminderKind | "backup";
+
 export interface Reminder {
   key: string;
-  kind: ReminderKind;
+  kind: ReminderSource;
   id: number;
   icon: string;
   title: string;
@@ -47,9 +51,11 @@ export interface Reminder {
 
 interface Candidate extends Omit<Reminder, "unread" | "detail" | "daysLeft" | "overdue"> {
   remindDays: number;
+  /** Fixed detail text instead of the "due in N days" one (backup). */
+  detail?: string;
 }
 
-function detailOf(kind: ReminderKind, daysLeft: number): string {
+function detailOf(kind: ReminderSource, daysLeft: number): string {
   if (kind === "savings") {
     if (daysLeft < 0) return `Target date passed ${-daysLeft} ${-daysLeft === 1 ? "day" : "days"} ago`;
     if (daysLeft <= 1) return `Target date is ${daysLeft === 0 ? "today" : "tomorrow"}`;
@@ -59,10 +65,42 @@ function detailOf(kind: ReminderKind, daysLeft: number): string {
   return dueLabel(daysLeft, "Due");
 }
 
+const textOf = (candidate: Candidate, daysLeft: number) => candidate.detail ?? detailOf(candidate.kind, daysLeft);
+
+/**
+ * "Time to back up": due N days after the last backup (or after the first record, if
+ * never backed up). Shown until the next backup; nothing while the app has no records.
+ */
+function backupCandidate(every: number | null, today: string): Candidate | null {
+  if (every === null) return null;
+  const { lastBackupDate, firstRecordDate } = getBackupStatus();
+  const base = lastBackupDate ?? firstRecordDate;
+  if (!base || !firstRecordDate) return null;
+  const due = parseLocalDate(base);
+  due.setDate(due.getDate() + every);
+  const ago = -daysUntil(base, today);
+  return {
+    key: `backup:${toLocalDate(due)}`,
+    kind: "backup",
+    id: 0,
+    icon: "smartphone",
+    title: "Time to back up",
+    detail: lastBackupDate
+      ? `Last backup ${ago <= 0 ? "today" : `${ago} ${ago === 1 ? "day" : "days"} ago`}. Export one in Settings → Backup.`
+      : "No backup yet. Export one in Settings → Backup; your data lives only on this phone.",
+    date: toLocalDate(due),
+    amountMinor: 0,
+    tone: "neutral",
+    remindDays: 0,
+  };
+}
+
 /** Everything with a date whose reminders are switched on, regardless of how far away. */
-function collectCandidates(): Candidate[] {
-  const { days } = getSettings().reminders;
+function collectCandidates(today: string = todayLocalDate()): Candidate[] {
+  const { days, backupEvery } = getSettings().reminders;
   const out: Candidate[] = [];
+  const backup = backupCandidate(backupEvery, today);
+  if (backup) out.push(backup);
   if (days.debt !== null) {
     for (const debt of getDebtsList().active) {
       if (debt.settled || !debt.dueDate) continue;
@@ -72,9 +110,13 @@ function collectCandidates(): Candidate[] {
         kind: "debt",
         id: debt.id,
         icon: debt.icon,
-        title: borrowed ? `Pay back ${debt.name}` : `Collect from ${debt.name}`,
+        title: debt.plan?.next
+          ? `${borrowed ? "Pay" : "Collect"} installment ${debt.plan.paidCount + 1} of ${debt.plan.count}: ${debt.name}`
+          : borrowed
+            ? `Pay back ${debt.name}`
+            : `Collect from ${debt.name}`,
         date: debt.dueDate,
-        amountMinor: debt.outstandingMinor,
+        amountMinor: debt.plan?.next?.dueMinor ?? debt.outstandingMinor,
         tone: borrowed ? "expense" : "income",
         remindDays: days.debt,
       });
@@ -88,9 +130,11 @@ function collectCandidates(): Candidate[] {
         kind: "credit",
         id: credit.id,
         icon: credit.icon,
-        title: `Pay ${credit.name}`,
+        title: credit.plan?.next
+          ? `Pay installment ${credit.plan.paidCount + 1} of ${credit.plan.count}: ${credit.name}`
+          : `Pay ${credit.name}`,
         date: credit.dueDate,
-        amountMinor: credit.outstandingMinor,
+        amountMinor: credit.plan?.next?.dueMinor ?? credit.outstandingMinor,
         tone: "expense",
         remindDays: days.credit,
       });
@@ -145,14 +189,14 @@ function readSeen(raw: Record<string, string>): Set<string> {
 /** Reminders due now (inside their window, or overdue), soonest first. */
 export function getReminders(today: string = todayLocalDate()): Reminder[] {
   const seen = readSeen(readAllSettings(db));
-  return collectCandidates()
+  return collectCandidates(today)
     .map((candidate) => ({ candidate, daysLeft: daysUntil(candidate.date, today) }))
     .filter(({ candidate, daysLeft }) => daysLeft <= candidate.remindDays)
     .map(({ candidate, daysLeft }) => {
-      const { remindDays: _remindDays, ...rest } = candidate;
+      const { remindDays: _remindDays, detail: _detail, ...rest } = candidate;
       return {
         ...rest,
-        detail: detailOf(candidate.kind, daysLeft),
+        detail: textOf(candidate, daysLeft),
         daysLeft,
         overdue: daysLeft < 0,
         unread: !seen.has(candidate.key),
@@ -211,22 +255,22 @@ export function getPushPlan(now: number = Date.now()): PushPlan {
   const today = todayLocalDate(new Date(now));
   const log = readPushLog(readAllSettings(db));
   const plan: PushPlan = { showNow: [], schedule: [] };
-  for (const candidate of collectCandidates()) {
+  for (const candidate of collectCandidates(today)) {
     const daysLeft = daysUntil(candidate.date, today);
     if (daysLeft < 0) continue; // overdue: shown in the app, not pushed again every day
     const remindDay = parseLocalDate(candidate.date);
     remindDay.setDate(remindDay.getDate() - candidate.remindDays);
     remindDay.setHours(PUSH_HOUR, 0, 0, 0);
     const at = remindDay.getTime();
-    const money = formatMoney(candidate.amountMinor, settings.currency, "never");
+    const money = candidate.kind === "backup" ? "" : ` · ${formatMoney(candidate.amountMinor, settings.currency, "never")}`;
     if (at > now) {
       // When it goes off, exactly `remindDays` are left.
-      const body = `${detailOf(candidate.kind, candidate.remindDays)} · ${money}`;
+      const body = `${textOf(candidate, candidate.remindDays)}${money}`;
       plan.schedule.push({ key: candidate.key, title: candidate.title, body, at });
     } else {
       const shownAt = log[candidate.key];
       if (shownAt === undefined || shownAt > now) {
-        const body = `${detailOf(candidate.kind, daysLeft)} · ${money}`;
+        const body = `${textOf(candidate, daysLeft)}${money}`;
         plan.showNow.push({ key: candidate.key, title: candidate.title, body, at });
       }
     }

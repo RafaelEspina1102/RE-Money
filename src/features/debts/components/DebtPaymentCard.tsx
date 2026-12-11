@@ -33,10 +33,10 @@ export function DebtPaymentCard({
   const hint = (amountMinor: number) => {
     // Total paid after saving; an edited payment replaces its old amount.
     const paid = data.paidMinor - (edit?.values.amountMinor ?? 0) + amountMinor;
-    const total = Math.max(paid - data.principalMinor, 0);
+    const total = Math.max(paid - data.totalMinor, 0);
     if (edit) {
       return total > 0
-        ? `In total you will have ${borrowed ? "paid" : "received"} ${formatMoney(total)} more than you ${borrowed ? "borrowed" : "lent"}. That counts as ${countsAs}.`
+        ? `In total you will have ${borrowed ? "paid" : "received"} ${formatMoney(total)} more than ${data.plan ? "the total" : `you ${borrowed ? "borrowed" : "lent"}`}. That counts as ${countsAs}.`
         : null;
     }
     const added = total - data.overpaidMinor;
@@ -47,13 +47,22 @@ export function DebtPaymentCard({
     <MovementForm
       title={edit ? `Edit ${borrowed ? "repayment" : "collection"} · ${data.name}` : borrowed ? `Pay ${data.name}` : `Collect from ${data.name}`}
       intro={
-        borrowed
-          ? "Repayments reduce what you owe and are not expenses. If you pay more than what's left (e.g. interest), the extra is counted as an expense."
-          : "Collections reduce what you're owed and are not income. If you receive more than what's left (e.g. interest), the extra is counted as income."
+        data.plan && !edit
+          ? `Installment ${data.plan.paidCount + 1} of ${data.plan.count}${
+              data.plan.next ? `: ${formatMoney(data.plan.next.dueMinor)} due` : ""
+            }. You can change the amount.${
+              data.plan.interestMinor > 0
+                ? ` Each payment's share of the interest counts as ${borrowed ? "an expense" : "income"}.`
+                : ""
+            }`
+          : borrowed
+            ? "Repayments reduce what you owe and are not expenses. If you pay more than what's left (e.g. interest), the extra is counted as an expense."
+            : "Collections reduce what you're owed and are not income. If you receive more than what's left (e.g. interest), the extra is counted as income."
       }
       accountLabel={borrowed ? "Pay from account" : "Receive into account"}
       accounts={accounts}
       maxMinor={edit ? undefined : data.outstandingMinor}
+      suggestedAmountMinor={edit ? null : (data.plan?.next?.dueMinor ?? null)}
       maxLabel="Remaining"
       submitLabel={edit ? "Save" : verb}
       pending={pay.pending || update.pending}

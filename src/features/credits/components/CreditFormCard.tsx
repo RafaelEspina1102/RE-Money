@@ -10,6 +10,12 @@ import type { AccountChoice } from "@/shared/components/MovementForm";
 import { useFormatMoney } from "@/shared/components/MoneyText";
 import { NegativeBalanceWarning } from "@/shared/components/NegativeBalanceWarning";
 import { SelectField, type SelectOption } from "@/shared/components/Pickers";
+import {
+  InstallmentFields,
+  type InstallmentState,
+  useInitialInstallments,
+  useInstallmentPlan,
+} from "@/shared/components/InstallmentFields";
 import { isDirty, useDiscardGuard } from "@/shared/hooks/useDiscardGuard";
 import { addMonthsToLocalDate, todayLocalDate } from "@/shared/lib/dates";
 
@@ -43,9 +49,13 @@ function NewCreditCard({
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState<string | null>(() => addMonthsToLocalDate(todayLocalDate(), 1));
   const [note, setNote] = useState("");
+  const initialInstallments = useInitialInstallments();
+  const toPlan = useInstallmentPlan();
+  const [installments, setInstallments] = useState<InstallmentState>(() => initialInstallments(null));
 
-  const [snapshot] = useState(() => ({ mode, creditAccountId, categoryId, toAccountId, amount, dueDate, note }));
-  const { leave } = useDiscardGuard(isDirty({ mode, creditAccountId, categoryId, toAccountId, amount, dueDate, note }, snapshot));
+  const form = { mode, creditAccountId, categoryId, toAccountId, amount, dueDate, note, installments };
+  const [snapshot] = useState(() => form);
+  const { leave } = useDiscardGuard(isDirty(form, snapshot));
 
   const toOption = (account: AccountChoice, credit: boolean): SelectOption<number> => ({
     value: account.id,
@@ -59,7 +69,16 @@ function NewCreditCard({
   const amountMinor = parse(amount);
 
   const save = async () => {
-    const result = await create.mutate({ mode, creditAccountId, categoryId, toAccountId, amountMinor, dueDate, note });
+    const result = await create.mutate({
+      mode,
+      creditAccountId,
+      categoryId,
+      toAccountId,
+      amountMinor,
+      dueDate,
+      note,
+      plan: toPlan(installments),
+    });
     if (result.ok) leave();
   };
 
@@ -136,7 +155,19 @@ function NewCreditCard({
       {source && amountMinor && amountMinor > 0 ? (
         <NegativeBalanceWarning accountName={source.name} resultMinor={source.balanceMinor - amountMinor} credit />
       ) : null}
-      <DateField label="Deadline (optional)" value={dueDate} onChange={setDueDate} optional />
+      {installments.enabled ? null : (
+        <DateField label="Deadline (optional)" value={dueDate} onChange={setDueDate} optional />
+      )}
+      <InstallmentFields
+        state={installments}
+        onChange={(next) => {
+          if (next.enabled && !dueDate) setDueDate(addMonthsToLocalDate(todayLocalDate(), 1));
+          setInstallments(next);
+        }}
+        amountMinor={amountMinor}
+        firstDue={dueDate}
+        onFirstDueChange={setDueDate}
+      />
       <TextField label="Note (optional)" value={note} onChangeText={setNote} maxLength={500} multiline />
       <Muted>
         {mode === "expense"
@@ -158,11 +189,22 @@ function EditCreditCard({ initial }: { initial: CreditForm }) {
   const [amount, setAmount] = useState(toInput(initial.owedMinor));
   const [dueDate, setDueDate] = useState<string | null>(initial.dueDate);
   const [note, setNote] = useState(initial.note);
+  const initialInstallments = useInitialInstallments();
+  const toPlan = useInstallmentPlan();
+  const [installments, setInstallments] = useState<InstallmentState>(() => initialInstallments(initial));
 
-  const [snapshot] = useState(() => ({ name, amount, dueDate, note }));
-  const { leave } = useDiscardGuard(isDirty({ name, amount, dueDate, note }, snapshot));
+  const form = { name, amount, dueDate, note, installments };
+  const [snapshot] = useState(() => form);
+  const { leave } = useDiscardGuard(isDirty(form, snapshot));
   const save = async () => {
-    const result = await update.mutate(initial.id, { name, icon: initial.icon, owedMinor: parse(amount), dueDate, note });
+    const result = await update.mutate(initial.id, {
+      name,
+      icon: initial.icon,
+      owedMinor: parse(amount),
+      dueDate,
+      note,
+      plan: toPlan(installments),
+    });
     if (result.ok) leave();
   };
 
@@ -186,7 +228,22 @@ function EditCreditCard({ initial }: { initial: CreditForm }) {
       )}
       <AmountInput label="Amount to be paid" value={amount} onChange={setAmount} />
       {sourced ? null : <Muted>Recording a credit doesn&apos;t move money. Payments do, and they show in Records.</Muted>}
-      <DateField label="Deadline (optional)" value={dueDate} onChange={setDueDate} optional />
+      {installments.enabled ? null : (
+        <DateField label="Deadline (optional)" value={dueDate} onChange={setDueDate} optional />
+      )}
+      <InstallmentFields
+        state={installments}
+        onChange={(next) => {
+          if (next.enabled && !dueDate) setDueDate(addMonthsToLocalDate(todayLocalDate(), 1));
+          setInstallments(next);
+        }}
+        amountMinor={parse(amount)}
+        firstDue={dueDate}
+        onFirstDueChange={setDueDate}
+      />
+      {installments.enabled && initial.paidMinor > 0 ? (
+        <Muted>Payments already made count toward the first installments.</Muted>
+      ) : null}
       <TextField label="Note (optional)" value={note} onChangeText={setNote} maxLength={500} multiline />
       <ErrorText message={update.error} />
     </FloatingCard>

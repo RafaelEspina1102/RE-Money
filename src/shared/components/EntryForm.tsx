@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSettings } from "@/providers/SettingsProvider";
 import { Button, ErrorText, Muted, SegmentedControl } from "./controls";
 import { DateTimeField } from "./DateTimeField";
+import { InstallmentFields, type InstallmentState, useInitialInstallments, useInstallmentPlan } from "./InstallmentFields";
 import { useFormatMoney } from "./MoneyText";
 import { NegativeBalanceWarning } from "./NegativeBalanceWarning";
 import { SelectField, type SelectOption } from "./Pickers";
@@ -38,6 +39,8 @@ export interface EntryValues {
   categoryId: number | null;
   occurredAt: number;
   note: string;
+  /** New credit-account expense/transfer paid in installments (+ screen only). */
+  installments?: { count: number | null; totalMinor: number | null; firstDue: string | null } | null;
 }
 
 const TYPE_OPTIONS: { value: EntryType; label: string }[] = [
@@ -70,6 +73,10 @@ export interface EntryFormProps {
    * pass `false`: their template never moved any money.
    */
   initialAffectsBalance?: boolean;
+  /** Offer "Pay in installments" for a new credit-account expense/transfer (the + screen). */
+  allowInstallments?: boolean;
+  /** New entry: start on this account if it's active (the home-screen widget's account), not the last used one. */
+  preferredAccountId?: number | null;
   pending: boolean;
   error: string | null;
   /** Resolve `true` when saved; the screen then closes. */
@@ -112,6 +119,8 @@ export function EntryForm({
   extraValid = true,
   extraDirty = false,
   initialAffectsBalance = true,
+  allowInstallments = false,
+  preferredAccountId = null,
   pending,
   error,
   onSubmit,
@@ -125,8 +134,13 @@ export function EntryForm({
   // The keypad's decimals and symbol follow the amount's currency (JPY/KRW have none).
   const currency = amountCurrency ? { ...homeCurrency, ...amountCurrency } : homeCurrency;
   const formatMoney = useFormatMoney();
-  // New entries start on the last account used (if still active); the category is never remembered.
-  const startAccount = accounts.some((account) => account.id === lastAccountId) ? lastAccountId : (accounts[0]?.id ?? null);
+  // New entries start on the widget's account or the last account used (if still active); the category is never remembered.
+  const isActive = (id: number | null) => id !== null && accounts.some((account) => account.id === id);
+  const startAccount = isActive(preferredAccountId)
+    ? preferredAccountId
+    : isActive(lastAccountId)
+      ? lastAccountId
+      : (accounts[0]?.id ?? null);
 
   const [type, setType] = useState<EntryType>(
     initial?.type ?? (allowedTypes.includes("expense") ? "expense" : allowedTypes[0]),
@@ -139,10 +153,13 @@ export function EntryForm({
   const [note, setNote] = useState(initial?.note ?? "");
   const [expression, setExpression] = useState(initial ? minorToInput(initial.amountMinor, currency.exponent) : "");
   const [occurredAt, setOccurredAt] = useState(() => initial?.occurredAt ?? Date.now());
-  const [snapshot] = useState(() => ({ type, accountId, toAccountId, categoryId, note, expression, occurredAt }));
-  const { leave } = useDiscardGuard(
-    extraDirty || isDirty({ type, accountId, toAccountId, categoryId, note, expression, occurredAt }, snapshot),
-  );
+  const initialInstallments = useInitialInstallments();
+  const toPlan = useInstallmentPlan();
+  const [installments, setInstallments] = useState<InstallmentState>(() => initialInstallments(null));
+  const [firstDue, setFirstDue] = useState<string | null>(() => addMonthsToLocalDate(todayLocalDate(), 1));
+  const form = { type, accountId, toAccountId, categoryId, note, expression, occurredAt, installments, firstDue };
+  const [snapshot] = useState(() => form);
+  const { leave } = useDiscardGuard(extraDirty || isDirty(form, snapshot));
 
   const amountMinor = evaluateAmountExpression(expression, currency.exponent);
   const categories = type === "income" ? incomeCategories : expenseCategories;
@@ -165,7 +182,9 @@ export function EntryForm({
 
   const save = async () => {
     if (!canSave || pending) return;
-    if (await onSubmit({ type, amountMinor, accountId, toAccountId, categoryId, occurredAt, note })) leave();
+    const plan = offerInstallments ? toPlan(installments) : null;
+    const values = { type, amountMinor, accountId, toAccountId, categoryId, occurredAt, note };
+    if (await onSubmit(plan ? { ...values, installments: { ...plan, firstDue } } : values)) leave();
   };
 
   const accountOptions: SelectOption<number>[] = accounts.map((account) => ({
@@ -179,6 +198,7 @@ export function EntryForm({
   const cashOptions = accountOptions.filter((option) => !isCredit(option.value));
   // A credit is created when money comes from a credit account (expense or transfer).
   const createsCredit = type !== "income" && isCredit(accountId) && !initial;
+  const offerInstallments = allowInstallments && createsCredit && !extra;
   const categoryOptions: SelectOption<number>[] = categories.map((category) => ({
     value: category.id,
     label: category.name,
@@ -323,11 +343,22 @@ export function EntryForm({
             <Muted>
               {extra
                 ? "Paid with a credit account: each repeat also adds a credit in Debt → Credit, due a month after it. Paying it there gives the credit back."
-                : `Paid with a credit account: this also adds a credit in Debt → Credit, due ${formatLocalDate(
-                    addMonthsToLocalDate(todayLocalDate(), 1),
-                    homeCurrency.locale,
-                  )}. Paying it there gives the credit back.`}
+                : installments.enabled && offerInstallments
+                  ? "Paid with a credit account: this also adds a credit in Debt → Credit, paid in the installments below. Each payment gives the price back to the card."
+                  : `Paid with a credit account: this also adds a credit in Debt → Credit, due ${formatLocalDate(
+                      addMonthsToLocalDate(todayLocalDate(), 1),
+                      homeCurrency.locale,
+                    )}. Paying it there gives the credit back.`}
             </Muted>
+            {offerInstallments ? (
+              <InstallmentFields
+                state={installments}
+                onChange={setInstallments}
+                amountMinor={amountMinor}
+                firstDue={firstDue}
+                onFirstDueChange={setFirstDue}
+              />
+            ) : null}
           </View>
         ) : null}
         {renderAmountAccessory ? <View style={styles.date}>{renderAmountAccessory(amountMinor)}</View> : null}

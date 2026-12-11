@@ -22,8 +22,9 @@ function CreditList({ credits }: { credits: CreditView[] }) {
           icon={credit.icon}
           name={credit.name}
           caption={credit.accountName ? `${credit.accountName} · to pay` : "Credit · to pay"}
-          totalMinor={credit.owedMinor}
+          totalMinor={credit.totalMinor}
           paidMinor={credit.paidMinor}
+          installment={credit.plan}
           outstandingMinor={credit.outstandingMinor}
           dueDate={credit.dueDate}
           overdue={credit.overdue}
