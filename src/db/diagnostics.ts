@@ -65,6 +65,11 @@ const CHECKS: { check: string; query: ReturnType<typeof sql> }[] = [
         OR (t.type = 'credit_payment' AND e.amount_minor < 0)`,
   },
   {
+    check: "security deposit must be a lending linked to a credit account",
+    query: sql`SELECT d.id FROM debts d LEFT JOIN accounts a ON a.id = d.secured_account_id
+      WHERE d.secured_account_id IS NOT NULL AND (d.direction <> 'lent' OR a.kind IS NOT 'credit')`,
+  },
+  {
     check: "debt funding must have at most one entry with the right sign",
     query: sql`SELECT t.id FROM transactions t WHERE t.type IN ('debt_borrow','debt_lend')
       AND ((SELECT COUNT(*) FROM transaction_entries e WHERE e.transaction_id = t.id) > 1

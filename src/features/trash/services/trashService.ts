@@ -91,7 +91,10 @@ const exists = (ex: DbExecutor, table: string, id: unknown) =>
 function clearMissingOptionalLinks(ex: DbExecutor, rows: TrashPayload["rows"]) {
   const optional: Partial<Record<DataTableKey, [string, string][]>> = {
     transactions: [["recurrence_id", "recurrences"]],
-    debts: [["account_id", "accounts"]],
+    debts: [
+      ["account_id", "accounts"],
+      ["secured_account_id", "accounts"],
+    ],
     savingsGoals: [["account_id", "accounts"]],
   };
   for (const [key, links] of Object.entries(optional) as [DataTableKey, [string, string][]][]) {

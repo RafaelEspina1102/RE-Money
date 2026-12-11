@@ -24,6 +24,17 @@ export interface UpdateEntry {
 
 export const UPDATE_HISTORY: UpdateEntry[] = [
   {
+    version: "1.6.1",
+    build: 10,
+    date: null,
+    changes: [
+      { type: "new", text: "Secured credit cards: turn on Secured card when adding a credit account (or later in its edit form), then enter the security deposit, the account you paid it from, and the credit limit the bank gave you. The deposit leaves that account and is kept in Debt as money the bank owes you, not as an expense. Record the refund there with Collect." },
+      { type: "new", text: "Accounts: a secured card shows the deposit the bank still holds." },
+      { type: "new", text: "Debt: filter the list by All, Borrowed or Lent." },
+      { type: "improved", text: "Debt: settled debts (paid back or collected in full) move to a Settled section below, closed by default. Tap it to show or hide them." },
+    ],
+  },
+  {
     version: "1.6.0",
     build: 9,
     date: "2026-12-03",

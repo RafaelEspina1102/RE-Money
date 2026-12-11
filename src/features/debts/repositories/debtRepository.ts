@@ -13,6 +13,11 @@ export function findDebt(ex: DbExecutor, id: number): DebtRow | undefined {
   return ex.select().from(debts).where(eq(debts.id, id)).get();
 }
 
+/** The security deposit debt of a secured credit account, if it has one. */
+export function findSecurityDeposit(ex: DbExecutor, creditAccountId: number): DebtRow | undefined {
+  return ex.select().from(debts).where(eq(debts.securedAccountId, creditAccountId)).get();
+}
+
 export function insertDebt(
   ex: DbExecutor,
   values: Omit<DebtRow, "id" | "archivedAt" | "createdAt" | "updatedAt">,

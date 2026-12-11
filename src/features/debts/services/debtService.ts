@@ -1,4 +1,4 @@
-import { db, runWrite } from "@/db/client";
+import { db, type DbExecutor, runWrite } from "@/db/client";
 import type { DebtDirection, TransactionType } from "@/db/schema";
 import { todayLocalDate } from "@/shared/lib/dates";
 import { compareObligations } from "@/shared/lib/obligations";
@@ -29,6 +29,7 @@ import {
   type DebtRow,
   deleteDebtRow,
   findDebt,
+  findSecurityDeposit,
   insertDebt,
   listDebtRows,
   updateDebtRow,
@@ -113,7 +114,7 @@ export function getDebtsList(): DebtsList {
   };
 }
 
-function paidFor(ex: Parameters<typeof sumLinked>[0], debt: DebtRow) {
+function paidFor(ex: DbExecutor, debt: DebtRow) {
   return sumLinked(ex, { debtId: debt.id }, [PAYMENT_TYPE[debt.direction]]);
 }
 
@@ -224,6 +225,7 @@ export async function createDebt(input: DebtInput): Promise<number> {
       startDate: clean.dates.localDate,
       dueDate: clean.dueDate,
       accountId,
+      securedAccountId: null,
       note: clean.note,
     });
     if (accountId !== null) {
@@ -236,6 +238,78 @@ export async function createDebt(input: DebtInput): Promise<number> {
     }
     return debtId;
   });
+}
+
+/** Name of a secured credit card's deposit debt. Kept in step when the card is renamed. */
+export const securityDepositName = (cardName: string) => `Security deposit · ${cardName}`;
+
+/**
+ * Records a secured credit card's security deposit, inside the caller's write:
+ * a `lent` debt (the bank owes it back) linked to the credit account, funded
+ * from a regular account (`debt_lend`, −amount). Not an expense; it is in Cash Flow
+ * like any lending, and the refund is a normal collection in Debts.
+ */
+export function insertSecurityDeposit(
+  tx: DbExecutor,
+  input: { creditAccountId: number; cardName: string; amountMinor: number | null; fromAccountId: number | null },
+): number {
+  const amountMinor = requirePositiveAmount(input.amountMinor);
+  const accountId = requireCashAccount(
+    tx,
+    input.fromAccountId,
+    "Paid from",
+    [],
+    "The deposit must come from a regular account.",
+  );
+  if (findAccount(tx, input.creditAccountId)?.kind !== "credit") {
+    throw invalidStateError("Only a credit account can have a security deposit.");
+  }
+  if (findSecurityDeposit(tx, input.creditAccountId)) {
+    throw invalidStateError("This credit account already has a security deposit.");
+  }
+  const dates = dateFields(Date.now());
+  const debtId = insertDebt(tx, {
+    direction: "lent",
+    name: securityDepositName(input.cardName),
+    icon: "landmark",
+    principalMinor: amountMinor,
+    startDate: dates.localDate,
+    dueDate: null,
+    accountId,
+    securedAccountId: input.creditAccountId,
+    note: null,
+  });
+  insertLedgerTransaction(
+    tx,
+    { type: "debt_lend", amountMinor, debtId, note: null, ...dates },
+    [{ accountId, amountMinor: -amountMinor }],
+  );
+  return debtId;
+}
+
+export interface SecurityDepositView {
+  debtId: number;
+  name: string;
+  principalMinor: number;
+  /** Not yet given back by the bank. */
+  outstandingMinor: number;
+  fromAccountName: string | null;
+  /** Refunds recorded against it. */
+  collectedMinor: number;
+}
+
+export function getSecurityDeposit(ex: DbExecutor, creditAccountId: number): SecurityDepositView | null {
+  const row = findSecurityDeposit(ex, creditAccountId);
+  if (!row) return null;
+  const collectedMinor = paidFor(ex, row);
+  return {
+    debtId: row.id,
+    name: row.name,
+    principalMinor: row.principalMinor,
+    outstandingMinor: Math.max(row.principalMinor - collectedMinor, 0),
+    fromAccountName: row.accountId ? (findAccount(ex, row.accountId)?.name ?? null) : null,
+    collectedMinor,
+  };
 }
 
 export interface DebtForm {

@@ -1,4 +1,4 @@
-import { db, runWrite } from "@/db/client";
+import { db, type DbExecutor, runWrite } from "@/db/client";
 import { todayLocalDate } from "@/shared/lib/dates";
 import { notFoundError, validationError } from "@/shared/lib/errors";
 import { requireName } from "@/shared/lib/validation";
@@ -6,7 +6,16 @@ import { requireName } from "@/shared/lib/validation";
 import {
   accountBalancesAsOf,
   countAccountEntries,
+  deleteLedgerTransactionsWhere,
+  findLinkedTransactions,
 } from "../../transactions/repositories/ledgerRepository";
+import {
+  getSecurityDeposit,
+  insertSecurityDeposit,
+  securityDepositName,
+  type SecurityDepositView,
+} from "../../debts/services/debtService";
+import { deleteDebtRow, updateDebtRow } from "../../debts/repositories/debtRepository";
 import { countRecurrencesUsingAccount } from "../../recurrences/repositories/recurrenceRepository";
 import {
   deleteAccountRow,
@@ -18,7 +27,7 @@ import {
   updateAccountRow,
 } from "../repositories/accountRepository";
 import { type MoveDirection, moveInList } from "@/shared/lib/reorder";
-import { captureToTrash, snapshotRows } from "../../trash/services/trashService";
+import { captureToTrash, snapshotRows, snapshotTransactions } from "../../trash/services/trashService";
 import { sql } from "drizzle-orm";
 import type { AccountKind } from "@/db/schema";
 
@@ -32,6 +41,8 @@ export interface AccountView {
   openingBalanceMinor: number;
   /** Regular account: money in it. Credit account: credit still available. */
   balanceMinor: number;
+  /** Secured credit account: security deposit the bank still holds (0 if none or refunded). */
+  depositMinor: number;
   archived: boolean;
 }
 
@@ -53,6 +64,7 @@ export function getAccountsList(): AccountsList {
     kind: row.kind,
     openingBalanceMinor: row.openingBalanceMinor,
     balanceMinor: balances.get(row.id) ?? 0,
+    depositMinor: row.kind === "credit" ? (getSecurityDeposit(db, row.id)?.outstandingMinor ?? 0) : 0,
     archived: row.archivedAt !== null,
   }));
   return {
@@ -95,12 +107,23 @@ export interface AccountForm {
   archived: boolean;
   openedOn: string;
   hasEntries: boolean;
+  /** Secured credit account: its security deposit (a lending in Debts). */
+  deposit: SecurityDepositView | null;
+}
+
+/**
+ * Transactions, recurrences, or a security deposit the bank has already (partly)
+ * given back: then the account is archived instead of deleted.
+ */
+function usageCount(ex: DbExecutor, id: number): number {
+  const refunded = getSecurityDeposit(ex, id)?.collectedMinor ?? 0;
+  return countAccountEntries(ex, id) + countRecurrencesUsingAccount(ex, id) + (refunded > 0 ? 1 : 0);
 }
 
 export function getAccountForm(id: number): AccountForm {
   const row = findAccount(db, id);
   if (!row) throw notFoundError("account");
-  const entries = countAccountEntries(db, id) + countRecurrencesUsingAccount(db, id);
+  const entries = usageCount(db, id);
   return {
     id: row.id,
     name: row.name,
@@ -111,6 +134,7 @@ export function getAccountForm(id: number): AccountForm {
     archived: row.archivedAt !== null,
     openedOn: row.openedOn,
     hasEntries: entries > 0,
+    deposit: row.kind === "credit" ? getSecurityDeposit(db, id) : null,
   };
 }
 
@@ -120,6 +144,11 @@ export interface AccountInput {
   color: string;
   /** Regular account: starting balance. Credit account: the credit limit (> 0). */
   openingBalanceMinor: number;
+  /**
+   * Secured credit account only: the security deposit and the regular account it
+   * is paid from. Can be added when creating the account or later, once.
+   */
+  securityDeposit?: { amountMinor: number | null; fromAccountId: number | null } | null;
 }
 
 function validate(input: AccountInput, kind: AccountKind): AccountInput {
@@ -140,7 +169,7 @@ export async function createAccount(input: AccountInput & { kind?: AccountKind }
     if (isActiveAccountNameTaken(tx, clean.name)) {
       throw validationError("An account with this name already exists.", "name");
     }
-    return insertAccount(tx, {
+    const id = insertAccount(tx, {
       name: clean.name,
       icon: clean.icon,
       color: clean.color,
@@ -148,6 +177,10 @@ export async function createAccount(input: AccountInput & { kind?: AccountKind }
       kind,
       openedOn: todayLocalDate(),
     });
+    if (kind === "credit" && input.securityDeposit) {
+      insertSecurityDeposit(tx, { creditAccountId: id, cardName: clean.name, ...input.securityDeposit });
+    }
+    return id;
   });
 }
 
@@ -167,6 +200,14 @@ export async function updateAccount(id: number, input: AccountInput): Promise<vo
       color: clean.color,
       openingBalanceMinor: clean.openingBalanceMinor,
     });
+    if (row.kind !== "credit") return;
+    const deposit = getSecurityDeposit(tx, id);
+    if (deposit && deposit.name === securityDepositName(row.name) && clean.name !== row.name) {
+      updateDebtRow(tx, deposit.debtId, { name: securityDepositName(clean.name) });
+    }
+    if (!deposit && input.securityDeposit) {
+      insertSecurityDeposit(tx, { creditAccountId: id, cardName: clean.name, ...input.securityDeposit });
+    }
   });
 }
 
@@ -176,21 +217,35 @@ export async function deleteOrArchiveAccount(id: number): Promise<"deleted" | "a
     const row = findAccount(tx, id);
     if (!row) throw notFoundError("account");
     // Used by a recurrence counts as history: archive so the template keeps its account.
-    if (countAccountEntries(tx, id) + countRecurrencesUsingAccount(tx, id) === 0) {
+    if (usageCount(tx, id) === 0) {
       // Links that ON DELETE SET NULL would clear are saved so Undo can put them back.
       const goals = tx.all<{ id: number }>(sql`SELECT id FROM savings_goals WHERE account_id = ${id}`).map((r) => r.id);
       const debtIds = tx.all<{ id: number }>(sql`SELECT id FROM debts WHERE account_id = ${id}`).map((r) => r.id);
+      // An unused secured card goes together with its deposit, which gives the money back.
+      const deposit = getSecurityDeposit(tx, id);
+      const depositTransactionIds = deposit
+        ? findLinkedTransactions(tx, { debtId: deposit.debtId }).map((t) => t.id)
+        : [];
       captureToTrash(
         tx,
         { kind: "account", title: `Account · ${row.name}`, amountMinor: row.openingBalanceMinor },
         {
-          rows: { accounts: snapshotRows(tx, "accounts", [id]) },
+          rows: {
+            accounts: snapshotRows(tx, "accounts", [id]),
+            ...(deposit
+              ? { debts: snapshotRows(tx, "debts", [deposit.debtId]), ...snapshotTransactions(tx, depositTransactionIds) }
+              : {}),
+          },
           updates: [
             { table: "savings_goals", ids: goals, set: { account_id: id } },
             { table: "debts", ids: debtIds, set: { account_id: id } },
           ],
         },
       );
+      if (deposit) {
+        deleteLedgerTransactionsWhere(tx, { debtId: deposit.debtId });
+        deleteDebtRow(tx, deposit.debtId);
+      }
       deleteAccountRow(tx, id);
       return "deleted" as const;
     }

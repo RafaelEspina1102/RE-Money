@@ -35,6 +35,8 @@ liability. Keep the RE-Money names in code and UI.
 | Outstanding | `max(principal − Σ payments, 0)`, derived; extra = `max(Σ payments − principal, 0)`. Progress bar = paid / principal. "Settled" when 0. | Yes. |
 | Deadline | Called **Deadline** in the forms (was "expiration"). Row shows "Deadline <date>", or "Past deadline since <date>" when past and not settled. | Yes (renamed). |
 | Header | Totals to pay (borrowed outstanding) and to receive (lent outstanding). | Yes. |
+| Filter | **All / Borrowed / Lent** under Add debt (owner request 2026-12-11). Filters the open, Settled and Archived lists; the header totals stay for both directions. Not saved between visits. | No (MoneyWallet has no filter). |
+| Settled section | Active debts with nothing left go into a collapsible **Settled (n)** section below the open ones, closed by default (owner request 2026-12-11). They keep Collect extra / Pay extra. | No (MoneyWallet keeps them in the list). |
 | Order | Open debts first; then the **nearest deadline** (overdue first, no deadline last); then the **lowest amount left**; then name. Settled at the bottom. Credits use the same order. | Owner decision 2026-11-16. |
 | Archive | Hides from the active list into an "Archived" section; history stays. | Yes. |
 | Delete | From the debt detail only; deletes the debt and every linked transaction atomically, restoring account balances. Records cannot delete them. | Yes, owner-only. |
@@ -77,6 +79,21 @@ Total balance (Records summary, Accounts/Categories header).
 | Records | The source expense/transfer is shown normally but is *linked* to its credit: edit/delete it via the credit. Editing the credit's amount updates the source amount; deleting the credit deletes the source and payments (undoable). |
 | Cash flow | A transaction whose entries are all on credit accounts (a credit-card expense) is left out of Cash Flow; the payment is the cash outflow. |
 | Reset records | Regular accounts go to 0; credit accounts keep their limit (fully available again). |
+
+### Secured credit cards (owner request 2026-12-11)
+
+A credit account can have **one security deposit**: the money the bank holds for a secured card. It is
+entered in the account form (switch **Secured card**: deposit + **Paid from** regular account), when the
+account is created or later in its edit form. The credit limit is still the account's opening balance.
+
+| Rule | Behaviour |
+|---|---|
+| Storage | A `lent` debt named **"Security deposit · <card>"** (icon `landmark`, no deadline), `account_id` = the paying regular account, `debts.secured_account_id` = the credit account (unique, `ON DELETE SET NULL`). Funding is an ordinary `debt_lend` (−deposit on the paying account). No new transaction type. |
+| Money | Leaves the paying account and Total balance; counted in Debt to receive and Cash Flow (lending), never as an expense. The card's available credit is unaffected. |
+| Changes | Edit the amount, record the refund (Collect), archive or delete it from Debts like any debt. The account form shows it read-only with **Open security deposit**. Renaming the card renames the debt if its name was still the automatic one. |
+| Accounts list | A secured card shows "Secured · deposit <outstanding>" while the bank still holds some of it. |
+| Delete card | An unused card (no entries/recurrences) is deleted **with** its deposit and the deposit's records (one Undo restores both). If a refund was already collected, the card is archived instead. Archiving the card leaves the deposit in Debts. |
+| Diagnostics | A debt with `secured_account_id` must be `lent` and point to a credit account. |
 
 Add credit (Debt → Credit) no longer creates hand-entered credits; existing ones still work and can be edited.
 `credits.source_transaction_id` has no foreign key (credits ↔ transactions would reference each other);

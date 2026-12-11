@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 import { accounts } from "./accounts";
 
@@ -18,6 +18,11 @@ export const debts = sqliteTable(
     dueDate: text("due_date"),
     /** Account affected at creation (funding transaction). Not a payment source. */
     accountId: integer("account_id").references(() => accounts.id, { onDelete: "set null" }),
+    /**
+     * Set on the security deposit of a secured credit card: a `lent` debt (the bank
+     * owes the deposit back) linked to that credit account. At most one per account.
+     */
+    securedAccountId: integer("secured_account_id").references(() => accounts.id, { onDelete: "set null" }),
     note: text("note"),
     archivedAt: integer("archived_at"),
     createdAt: integer("created_at").notNull(),
@@ -28,5 +33,8 @@ export const debts = sqliteTable(
     check("debts_principal_positive", sql`principal_minor > 0`),
     index("debts_direction_archived_idx").on(sql`direction`, sql`archived_at`),
     index("debts_account_idx").on(sql`account_id`),
+    uniqueIndex("debts_secured_account_unique")
+      .on(sql`secured_account_id`)
+      .where(sql`secured_account_id IS NOT NULL`),
   ],
 );

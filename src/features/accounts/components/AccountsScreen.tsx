@@ -173,6 +173,11 @@ function CreditAccountRow({
             {over ? "Over the limit · " : "Used "}
             {formatMoney(used)} of {formatMoney(limit)}
           </Text>
+          {account.depositMinor > 0 ? (
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+              Secured · deposit {formatMoney(account.depositMinor)}
+            </Text>
+          ) : null}
         </View>
         {right ?? (
           <View style={{ alignItems: "flex-end" }}>

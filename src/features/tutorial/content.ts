@@ -8,6 +8,7 @@ import {
   HandCoins,
   Handshake,
   Info,
+  Landmark,
   List,
   ListFilter,
   type LucideIcon,
@@ -330,7 +331,7 @@ export const TOPICS: TutorialTopic[] = [
                 { kind: "total", metric: "toPay", amount: 0 },
                 { kind: "same", metric: "expense" },
               ],
-              note: "The debt is settled. Paying back isn't an expense.",
+              note: "The debt is settled and moves to the Settled section at the bottom of the list. Paying back isn't an expense.",
             },
             {
               id: "more",
@@ -496,6 +497,28 @@ export const TOPICS: TutorialTopic[] = [
           "A credit account can't receive income or transfers, and can't be used for debts, savings or paying other credits.",
           "To change or delete a purchase made with the card, open its credit.",
         ],
+      },
+      {
+        title: "Secured card",
+        Icon: Landmark,
+        text: "If the bank asked for a security deposit, turn on Secured card when you add the credit account (or later in its edit form). Enter the deposit, the account you paid it from, and the credit limit the bank gave you.",
+        example: {
+          id: "secured",
+          situation: "You have {5000} in Cash. You pay a {2000} deposit and the bank gives you a card with a {3000} limit.",
+          options: [
+            {
+              id: "deposit",
+              label: "Add the card",
+              effects: [
+                { kind: "balance", account: CASH, before: 5000, after: 3000 },
+                { kind: "record", title: "Lent · Security deposit · Card", detail: "Cash", amount: -2000, tone: "neutral" },
+                { kind: "total", metric: "toReceive", amount: 2000 },
+                { kind: "same", metric: "expense" },
+              ],
+              note: "The deposit is kept in ☰ → Debt as money the bank owes you, not as an expense. When the bank gives it back, open it there and tap Collect.",
+            },
+          ],
+        },
       },
     ],
   },
